@@ -1,6 +1,6 @@
 # **Food-Connector**
 
-Stand 23. November 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»).
+Stand 29. November 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»). Seit Migration 0065 (Version 1.5.0) darf er Vorlagen und Übungen ändern, immer mit Vorschau und Bestätigung; Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt (Abschnitt «Plan ändern»).
 
 ## **Ablauf in Claude**
 
@@ -113,3 +113,31 @@ Auftrag Rodrigo vom 23. November 2026. Im Coaching-Chat liest Claude Trainings, 
 - Kreatin steht seit 23. November in `nutrition_targets` (Feld creatine), deshalb keine eigene Einstellung
 
 Migration 0062 und die Projekt-Anweisung in claude.ai sind am 23. November nachgeführt. **Für Rodrigo**: im Ordner der App `neon deploy` (die URL bleibt gleich), danach einen neuen Coaching-Chat starten, damit Claude die neuen Werkzeuge sieht.
+
+## **Plan ändern (27. November 2026, Version 1.5.0)**
+
+Änderungsauftrag Rodrigo vom 27. November 2026. Plananpassungen aus dem Coaching-Chat gehen direkt über den Connector, nach demselben Muster wie Mahlzeiten und Rezepte: Vorschau, «ja», Bestätigung. Code in `functions/plan.ts`, Tests in `functions/plan.test.ts`.
+
+| Werkzeug | Zweck |
+|---|---|
+| `preview_template` | Neue Vorlage (nur `name`) oder Änderung (`template_id` oder `template` mit exaktem Namen): Name, Notiz, `exercises` als vollständige Liste in Reihenfolge mit Sätzen, `reps_min`/`reps_max` oder `duration_s`, Pause, Kommentar; dazu pro Übung Warm-up, Top Set, Alternative, Ort, Gewichtsschritt |
+| `confirm_template` | Speichert die Vorschau nach «ja» |
+| `preview_archive_template` | Archivieren (aus der Liste, bleibt unter Archive) oder mit `restore` wiederherstellen |
+| `confirm_archive_template` | Speichert nach «ja» |
+| `preview_exercise` | Neue Übung (mit `parent` als Variante) oder Änderung: Name, Erfassung, einseitig, Muskeln, Equipment, Gewichtsschritt, Standardpause, Wiederholungsbereich, Ort, Warm-up, Top Set, Alternative, Einstellung, Hinweis, Ausführung, Videos (`videos_add` mit optionalem Titel, `videos_remove`) |
+| `confirm_exercise` | Speichert nach «ja» |
+
+Regeln
+
+- Vorschau als Vorher/Nachher auf Deutsch, zum Beispiel «Geändert: 1. Chest Press (Machine) · Sätze 3 × 8–12 → 4 × 6–10», «Neu: …», «Entfernt: …», darunter die Übungseinstellungen mit Hinweis, wenn sie in mehreren Vorlagen oder für alle Varianten gelten
+- Eine Übung, die schon in der Vorlage steht, behält ihren Platz, ihre Sätze und ihren Verlauf; eine andere Variante derselben Hauptübung übernimmt den Platz mit den Sätzen (wie «Variant» in der App); neue Sätze kopieren den letzten
+- Felder wie in der App verteilt: Equipment, Ort, Erfassung, einseitig und Muskeln an der Hauptübung (gilt für alle Varianten), alles andere an der Übung selbst
+- Nichts wird gelöscht: entfernte Übungen, Sätze und Videos erhalten deleted_at, Vorlagen werden archiviert. Jede Änderung setzt updated_at mindestens 1 ms neuer, die App übernimmt sie beim nächsten Sync
+- Alle Schreibvorgänge einer Bestätigung laufen in einer SQL-Anweisung (Data-modifying CTEs), also ganz oder gar nicht
+- Das Token enthält die Anfrage und einen Fingerabdruck (updated_at) der betroffenen Zeilen. Wurde inzwischen in der App geändert, lehnt die Bestätigung ab und verlangt eine neue Vorschau; zweimal bestätigt speichert einmal («Bereits gespeichert»)
+- Laufende Trainings bleiben unberührt (Kopie der Vorlage beim Start). Übungseinstellungen wie Top Set, Alternative und Gewichtsschritt liest die App live; läuft ein Training, sagt die Vorschau das
+
+Rechte (Migration 0065): food_connector hat auf template, template_exercise, template_set, exercise und exercise_link SELECT, INSERT und UPDATE, nur für Zeilen des Owners, kein DELETE und kein TRUNCATE. Die Lese-Policy dieser fünf Tabellen filtert deleted_at nicht mehr, weil Postgres bei einem UPDATE auch die neue Zeile gegen die Lese-Policy prüft; der Connector filtert gelöschte Zeilen selbst. workout, workout_exercise, workout_set, body_weight und user_setting bleiben reine Leserechte. Der Sync-Guard hält user_id fest. Lokal geprüft als food_connector: Schreiben in workout, body_weight, workout_set, user_setting und jedes delete werden mit «permission denied» abgelehnt, ein Insert für einen fremden Benutzer an der Policy.
+
+Ablauf beim Ausrollen: Migration 0065 auf production (29. November 2026 durch Claude, geprüft), danach `git pull` und `neon deploy` im App-Ordner; erscheinen die Werkzeuge in claude.ai nicht, den Connector einmal trennen und neu verbinden.
+

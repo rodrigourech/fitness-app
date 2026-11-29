@@ -2,7 +2,7 @@
 
 Zentrale Übergabe für alle KI-Agenten und Sitzungen. Zuerst CLAUDE.md lesen (Regeln, Stack, Konventionen), dann docs/UEBERGABE.md (Einstieg für neue Chats, offene Punkte fürs nächste Release), dann diese Datei. Am Ende jeder Sitzung hier nachführen: Stand, offene Punkte, neue Hinweise. Entscheidungen gehören zusätzlich nach docs/entscheidungen.md.
 
-Letzte Aktualisierung 23. November 2026
+Letzte Aktualisierung 29. November 2026
 
 ## Orte
 
@@ -14,6 +14,7 @@ Letzte Aktualisierung 23. November 2026
 
 ## Stand
 
+- 27. bis 29. November: Food-Connector 1.5.0 mit Plan-Werkzeugen (preview_template, confirm_template, preview_archive_template, confirm_archive_template, preview_exercise, confirm_exercise; functions/plan.ts, docs/food-connector.md «Plan ändern»). Migration 0065 (Schreibrechte nur auf Vorlagen und Übungen, kein delete) lokal zweimal und End-to-End als food_connector getestet, am 29. November auf production ausgeführt und geprüft. 271 Tests. Offen für Rodrigo: `git pull` und `neon deploy` im App-Ordner (Laptop-Terminal, für Claude nicht erreichbar), Projekt-Anweisung um die Plan-Zeile ergänzen, danach Abnahme im Coaching-Chat («Home Workout» anlegen, «Calisthenics Bonus» archivieren)
 - 23. November (Abend): Food-Connector 1.4.0 mit acht Lese-Werkzeugen für Training und Körper (list_workouts, get_workout, exercise_history, list_templates, list_exercises, weekly_volume, body_weight, get_targets; functions/training.ts, docs/food-connector.md). Reine Rechenlogik nach src/lib/core/ verschoben (App unverändert, Re-Exporte), damit Connector und App gleich rechnen. Migration 0062 (nur SELECT für food_connector) lokal zweimal getestet. 261 Tests, Build, Probe-Bundle der Function. 0062 am 23. November 15:58 auf production ausgeführt und geprüft, Projekt-Anweisung in claude.ai nachgeführt (beides durch Claude). Offen für Rodrigo: `neon deploy` im App-Ordner (Terminal auf dem Laptop, für Claude gesperrt), danach Abnahme im neuen Coaching-Chat
 - 26. November: Migration 0064 auf production: Cable Curl mit Top Set (Wunsch Rodrigo, entspricht seinem Muster 27 × 8, dann 23 kg)
 - 26. November: Migration 0063 auf production, geprüft: Chest Press (Machine) mit zwei Dehnvideos (fester Titel, nach den bestehenden Videos) und Dehnzeile in der Notiz. Anzeige in der App «YouTube · Dehnen – …»

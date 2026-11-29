@@ -375,3 +375,11 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Training und Körpergewicht nur lesen: Rolle food_connector nur mit SELECT auf die Trainings- und Körpertabellen, nur Zeilen des Owners ohne deleted_at (Migration 0062); Food bleibt mit Vorschau und Bestätigung
 - Die reinen Rechenfunktionen liegen in src/lib/core/ ohne Datenbankbezug und werden von App und Connector gemeinsam verwendet, damit Progression, Empfehlungen, Volumen und Trend überall gleich gerechnet werden
 - Kreatin wird aus nutrition_targets gelesen (dort seit 23. November), keine eigene Einstellung
+
+## **27. November 2026 (Connector ändert Vorlagen und Übungen)**
+
+- Plananpassungen aus dem Coaching-Chat gehen direkt über den Connector «Fitness Food» (Version 1.5.0): preview_template, preview_archive_template und preview_exercise zeigen ein Vorher/Nachher, gespeichert wird erst nach ausdrücklichem «ja» mit confirm_*
+- Schreiben nur für Vorlagen und Übungskatalog (Migration 0065); Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt, gelöscht wird nie (deleted_at, archived_at)
+- Warm-up, Top Set, Alternative, Ort und Gewichtsschritt gehören zur Übung; preview_template darf sie ändern, die Vorschau sagt, dass sie überall gelten (Entscheid Rodrigo, 27. November 2026)
+- Eine Änderung in der App nach der Vorschau macht die Vorschau ungültig; Claude holt dann eine neue
+
