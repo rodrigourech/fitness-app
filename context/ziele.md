@@ -9,7 +9,7 @@ Stand 2. Dezember 2026.
 - Bei 80 kg Neubeurteilung anhand Bauchumfang und Fotos (Dez 2026); Orientierung schlank ist Taille zu Grösse 0.5, also etwa 91 cm bei 182 cm (Vorschlag Claude)
 - Über die Feiertage Erhaltung (Dez 2026)
 - Plan: zuerst abnehmen bis schlank, danach möglichst sauber Muskelmasse aufbauen (Lean Bulk, Nov 2026). Vorschlag Claude, noch nicht beschlossen: 2 bis 3 Wochen Erhaltung ab etwa 2 500 kcal, dann 200 bis 300 kcal Überschuss (etwa 2 750 bis 2 850 kcal), Ziel +0.2 bis 0.3 kg pro Woche, Protein 140 g
-- Zielgewicht ist in der App zentral einstellbar (Body › Goal weight, Etappen ab dem nächsten Release)
+- Zielgewicht in der App unter Body › Edit: Stage 1 82 kg, Final goal 80 kg (seit 2. Dez 2026 so gesetzt, Anzeige als Stage 1 und Stage 2)
 - Stand 2. Dez 2026: 83.2 kg, Schnitt 7 Tage 83.5 kg, Trend −0.52 kg pro Woche, Prognose der App für 82 kg um den 18. Dez
 - Verlauf: 88.2 kg (1. Sep) auf 85.7 kg (1. Nov), Trend etwa −0.24 kg pro Woche; Prognose der App für 82 kg «early Feb 2027»
 - Prognose in der App: lineare Regression über die Morgenwerte der letzten 28 Tage mit 80-%-Band
