@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAIN_DAY_A, MAIN_DAY_B, suggestWorkout, type StartCard } from './home'
+import { homeOrder, MAIN_DAY_A, MAIN_DAY_B, suggestWorkout, type StartCard } from './home'
 
 const cards: StartCard[] = [
   { id: 'run', name: 'Run', lastDone: null },
@@ -32,6 +32,24 @@ describe('home workout suggestion', () => {
   })
   it('handles custom plans and an empty active list', () => {
     expect(suggestWorkout([cards[0]!], [])?.card.id).toBe('run')
+    expect(suggestWorkout([cards[0]!, cards[3]!], [])?.card.id).toBe('bonus')
     expect(suggestWorkout([], [])).toBeNull()
+  })
+  it('recognises new Full Body A/B templates and continues after the archived ones (2 December 2026)', () => {
+    const now: StartCard[] = [
+      { id: 'run', name: 'Run', lastDone: null },
+      { id: 'newA', name: 'Full Body A', lastDone: null },
+      { id: 'newB', name: 'Full Body B', lastDone: null },
+      { id: 'home', name: 'Home Workout', lastDone: null },
+    ]
+    expect(suggestWorkout(now, [])?.card.id).toBe('newA')
+    // Last main workout on the old (archived) A: B is next
+    expect(suggestWorkout(now, [finished(MAIN_DAY_B, 26), finished(MAIN_DAY_A, 30), finished('run', 31)])).toMatchObject({ card: { id: 'newB' }, after: 'Full Body A' })
+    // Recognised by the name snapshot when the template is neither the new nor a known old one
+    expect(suggestWorkout(now, [{ template_id: 'x', template_name_snapshot: 'Full Body B', finished_at: '2026-12-01T10:00:00Z', deleted_at: null }])?.card.id).toBe('newA')
+    expect(suggestWorkout(now, [finished('newA', 1), { ...finished('newB', 2), finished_at: '2026-12-02T10:00:00Z' }])?.card.id).toBe('newA')
+  })
+  it('puts Run last in the Home picker', () => {
+    expect(homeOrder(cards).map((c) => c.id)).toEqual([MAIN_DAY_B, MAIN_DAY_A, 'bonus', 'run'])
   })
 })

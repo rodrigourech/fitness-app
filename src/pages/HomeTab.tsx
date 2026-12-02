@@ -9,7 +9,7 @@ import { bodyWeightSeries } from '../lib/body'
 import { finishedWorkouts } from '../lib/history'
 import { getWeeklyGoal } from '../lib/settings'
 import { formatDuration } from '../lib/workout'
-import { suggestWorkout, type StartCard } from '../lib/home'
+import { homeOrder, suggestWorkout, type StartCard } from '../lib/home'
 
 export type HomeTarget = 'templates' | 'exercises' | 'history' | 'stats' | 'body' | 'photos' | 'trash' | 'account' | 'info'
 interface Props {
@@ -57,7 +57,7 @@ export default function HomeTab({ cards, running, onStart, onResume, onOpen }: P
           <div className="home-hero-title"><h2>{selected.name}</h2><AppIcon name="workout" /></div>
           <p className="home-muted">{selected.exerciseCount !== undefined && `${selected.exerciseCount} ${selected.exerciseCount === 1 ? 'exercise' : 'exercises'} · `}{selected.lastDone ? `last ${dayFormat.format(new Date(selected.lastDone))}` : 'Not trained yet'}</p>
           <button onClick={() => onStart(selected.id)} className="home-primary">Start workout <AppIcon name="arrow" /></button>
-          <div className="home-workout-picker" aria-label="Choose a workout">{cards.map(c => <button key={c.id} aria-pressed={selected.id === c.id} onClick={() => setPicked(c.id)}>{c.name}</button>)}</div>
+          <div className="home-workout-picker" aria-label="Choose a workout">{homeOrder(cards).map(c => <button key={c.id} aria-pressed={selected.id === c.id} onClick={() => setPicked(c.id)}>{c.name}</button>)}</div>
           {selected.id === suggestion?.card.id && suggestion.after && <p className="home-suggestion">Suggested after {suggestion.after}</p>}
         </> : <>
           <div className="home-hero-title"><h2>Your first workout.</h2><AppIcon name="workout" /></div>
