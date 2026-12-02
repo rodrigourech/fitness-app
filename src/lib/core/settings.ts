@@ -45,6 +45,24 @@ export function parseGoalWeight(value: unknown): number | null {
   return typeof kg === 'number' && Number.isFinite(kg) && kg >= 30 && kg <= 300 ? Math.round(kg * 10) / 10 : null
 }
 
+/**
+ * Goal in two stages (decision 2 December 2026): Stage 1 as an intermediate goal (e.g. 82 kg), then the final goal
+ * (e.g. 80 kg). Stored as {kg, stage1} in goal_weight; kg stays the final goal, so older app versions and the connector
+ * keep working. stage1 must lie on the side of the start, i.e. be reached before the goal.
+ */
+export interface GoalPlan {
+  goal: number
+  stage1: number | null
+}
+
+export function parseGoalPlan(value: unknown): GoalPlan | null {
+  const goal = parseGoalWeight(value)
+  if (goal === null) return null
+  const raw = (value as { stage1?: unknown } | null)?.stage1
+  const stage1 = typeof raw === 'number' && Number.isFinite(raw) && raw >= 30 && raw <= 300 ? Math.round(raw * 10) / 10 : null
+  return { goal, stage1: stage1 !== null && stage1 !== goal ? stage1 : null }
+}
+
 export interface NutritionTargets {
   /** Daily need (maintenance) in kcal */
   needKcal: number

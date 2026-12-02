@@ -5,10 +5,11 @@ import { Heatmap, Sparkline } from '../components/Charts'
 import Popover from '../components/Popover'
 import { CROWD_LABEL, CROWD_SLOTS, WEEKDAYS, crowdGrid, loadAnalytics, weeklyGoal, type AnalyticsData } from '../lib/analytics'
 import { bodyWeightSeries, todayLocal, trendWeighIns, type BodyWeightPoint } from '../lib/body'
-import { MONTHS, dayOffset, goalProgress, roughDate, weightForecast, type Forecast } from '../lib/forecast'
+import { MONTHS, dayOffset, roughDate, weightForecast, type Forecast } from '../lib/forecast'
+import { goalStages } from '../lib/core/goalStages'
 import { loadPlanProgress, type PlanProgressRow, type ProgressStatus } from '../lib/planProgress'
 import { formatMinutes, formatTopSet, workoutReports, type WorkoutReport } from '../lib/report'
-import { DEFAULT_WEEKLY_GOAL, getGoalWeight, getNutrition, getWeeklyGoal, saveGoalWeight, saveWeeklyGoal, type WeeklyGoal } from '../lib/settings'
+import { DEFAULT_WEEKLY_GOAL, getGoalPlan, getNutrition, getWeeklyGoal, saveGoalWeight, saveWeeklyGoal, type WeeklyGoal } from '../lib/settings'
 import { formatDuration, paceSeconds } from '../lib/workout'
 import { ChangeChips, ReportView } from './ReportPage'
 
@@ -91,11 +92,11 @@ function addDays(date: string, days: number): Date {
 
 export function GoalWeightCard({ userId, className }: { userId: string; className?: string }) {
   const series = useLiveQuery(bodyWeightSeries, [])
-  const goal = useLiveQuery(getGoalWeight, [])
+  const plan = useLiveQuery(getGoalPlan, [])
   const creatine = useLiveQuery(async () => (await getNutrition()).creatine, [])
   const [editing, setEditing] = useState(false)
   const [range, setRange] = useState<ChartRange>('3m')
-  if (series === undefined || goal === undefined) return null
+  if (series === undefined || plan === undefined) return null
   const today = todayLocal()
   const latest = series[0]
   const first = series[series.length - 1]
@@ -105,48 +106,65 @@ export function GoalWeightCard({ userId, className }: { userId: string; classNam
   )
 
   const now = latest.avg7
-  const forecast = weightForecast(trendWeighIns(series), today, goal)
-  const editor = editing && <GoalWeightEditor value={goal ?? Math.round(now)} onSave={(kg) => void saveGoalWeight(userId, kg).then(() => setEditing(false))} onCancel={() => setEditing(false)} />
+  const goal = plan?.goal ?? null
+  const stage1 = plan?.stage1 ?? null
+  const stages = plan ? goalStages(series, plan) : null
+  const weighIns = trendWeighIns(series)
+  const forecast = weightForecast(weighIns, today, goal)
+  const stageForecast = stage1 !== null && !stages?.reachedOn ? weightForecast(weighIns, today, stage1) : null
+  const target = stages?.target ?? null
+  const when = (f: Forecast | null) => !f ? 'more weigh-ins needed'
+    : f.goalInDays === null ? 'not on the current trend'
+      : f.goalInDays === 0 ? 'today'
+        : f.goalInDays <= 10 ? `in ${f.goalInDays} ${f.goalInDays === 1 ? 'day' : 'days'}`
+          : roughDate(addDays(today, f.goalInDays), addDays(today, 0))
+  const editor = editing && <GoalWeightEditor goal={goal ?? Math.round(now)} stage1={stage1} start={first.entry.weight_kg}
+    onSave={(kg, stage) => void saveGoalWeight(userId, kg, stage).then(() => setEditing(false))} onCancel={() => setEditing(false)} />
   const editButton = (
     <button onClick={() => setEditing(true)} className="ml-2 rounded-lg border border-zinc-200 px-2 py-0.5 align-middle text-sm font-semibold tracking-normal text-accent-ink dark:border-zinc-700">
       {goal === null ? 'Set goal' : 'Edit'}
     </button>
   )
-  const startDate = new Date(`${first.entry.measured_on}T12:00:00`)
-  const expected = !forecast ? 'more weigh-ins needed'
-    : forecast.goalInDays === null ? 'not on the current trend'
-      : roughDate(addDays(today, forecast.goalInDays), addDays(today, 0))
+  const down = goal !== null && first.entry.weight_kg >= goal
+  const forecastInfo = 'Date: trend of your morning weigh-ins of the last 4 weeks. Grey area in the chart: 80 % range of that trend; it narrows with more weigh-ins.'
 
   return (
     <section className={`card grid gap-5 p-4 lg:grid-cols-[320px_1fr] lg:items-center lg:p-6 ${className}`}>
       <div>
-        <div className="text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{goal === null ? 'Body weight' : 'Goal'}</div>
+        <div className="text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+          {goal === null ? 'Body weight' : stages?.stage ? `Goal · Stage ${stages.stage} of 2` : 'Goal'}
+        </div>
         <div className="mt-1 text-3xl font-semibold tracking-tight tabular-nums lg:text-4xl">
           {now.toFixed(1)}
-          {goal !== null && <><span className="mx-1.5 font-normal text-zinc-400">→</span>{goal} kg</>}
+          {target !== null && <><span className="mx-1.5 font-normal text-zinc-400">→</span>{target} kg</>}
           {goal === null && <span className="ml-1 text-base font-normal text-zinc-500">kg</span>}
           {editButton}
         </div>
         {editor}
         {goal !== null && (
           <>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              {Math.abs(now - goal).toFixed(1)} kg to go · {goalProgress(first.entry.weight_kg, now, goal)} % done since {shortDay.format(startDate)}
-            </p>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-              <div className="h-full rounded-full bg-emerald-700 dark:bg-emerald-500" style={{ width: `${goalProgress(first.entry.weight_kg, now, goal)}%` }} />
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-3 text-sm">
-              <span className="flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
-                {goal} kg expected
-                <Popover hover ariaLabel="About the forecast" label={<span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px]">i</span>}>
-                  <span className="block w-60 text-left text-sm leading-snug">
-                    Line: trend of your morning weigh-ins of the last 4 weeks. Grey area: 80 % range of that trend; it narrows with more weigh-ins.
-                  </span>
-                </Popover>
-              </span>
-              <span className="font-semibold">{expected}</span>
-            </div>
+            <GoalTrack start={first.entry.weight_kg} startDate={first.entry.measured_on} now={now} stage1={stage1} reached={!!stages?.reachedOn} goal={goal} />
+            {stage1 !== null && stages?.firstBeyond && !stages.reachedOn && (
+              <p className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                <CheckDot />{down ? 'Under' : 'Over'} {stage1} for the first time · {stages.firstBeyond.kg.toFixed(1)} kg
+              </p>
+            )}
+            {stage1 !== null ? (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <StageBox label="Stage 1" kg={stage1} state={stages?.reachedOn ? 'done' : 'active'}
+                  detail={stages?.reachedOn ? `reached ${shortDay.format(new Date(`${stages.reachedOn}T12:00:00`))}` : when(stageForecast)}
+                  info={stages?.reachedOn ? null : `Counts when the 7-day average is ${down ? 'below' : 'above'} ${stage1} kg (now ${now.toFixed(1)}). ${forecastInfo}`} />
+                <StageBox label="Stage 2" kg={goal} state={stages?.reachedOn ? 'active' : 'next'} detail={when(forecast)}
+                  info={stages?.reachedOn ? forecastInfo : null} />
+              </div>
+            ) : (
+              <div className="mt-3 flex items-center justify-between gap-3 text-sm">
+                <span className="flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
+                  {goal} kg expected<InfoPopover text={forecastInfo} />
+                </span>
+                <span className="font-semibold">{when(forecast)}</span>
+              </div>
+            )}
           </>
         )}
         <p className="sr-only">7-day average {now.toFixed(1)} kg</p>
@@ -161,6 +179,7 @@ export function GoalWeightCard({ userId, className }: { userId: string; classNam
           ))}
         </div>
         <WeightGoalChart series={series} goal={goal} forecast={forecast} today={today} rangeDays={CHART_RANGES.find((r) => r.key === range)!.days}
+          stage={stage1 === null ? null : { kg: stage1, inDays: stageForecast?.goalInDays ?? null, reachedX: stages?.reachedOn ? dayOffset(stages.reachedOn, today) : null }}
           marker={creatine ? { x: dayOffset(creatine.since, today), label: 'Creatine' } : null} />
         {creatine && <p className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
           <span className="inline-block h-3 border-l-2 border-dashed border-blue-600 dark:border-blue-400" aria-hidden="true" />
@@ -170,17 +189,97 @@ export function GoalWeightCard({ userId, className }: { userId: string; classNam
   )
 }
 
-function GoalWeightEditor({ value, onSave, onCancel }: { value: number; onSave: (kg: number) => void; onCancel: () => void }) {
-  const [draft, setDraft] = useState(String(value))
-  const kg = Number(draft.replace(',', '.'))
-  const valid = Number.isFinite(kg) && kg >= 30 && kg <= 300
+function InfoPopover({ text }: { text: string }) {
   return (
-    <div className="mt-3 flex items-center gap-2">
-      <input aria-label="Goal weight in kg" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)}
-        className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 text-sm tabular-nums dark:border-zinc-700" />
-      <span className="text-sm text-zinc-500">kg</span>
-      <button onClick={onCancel} className="ml-auto rounded-lg px-3 py-1.5 text-sm">Cancel</button>
-      <button disabled={!valid} onClick={() => onSave(kg)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">Save</button>
+    <Popover hover ariaLabel="About the forecast" label={<span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px]">i</span>}>
+      <span className="block w-60 text-left text-sm leading-snug font-normal tracking-normal normal-case">{text}</span>
+    </Popover>
+  )
+}
+
+function CheckDot({ className = 'h-[18px] w-[18px]' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" className={`shrink-0 ${className}`} aria-hidden="true">
+      <circle cx="10" cy="10" r="9" className="fill-emerald-700 dark:fill-emerald-500" />
+      <path d="M6 10.5l2.5 2.5L14 7.5" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Stage box under the track (decision 2 December 2026): blue frame = current stage, green = reached. */
+function StageBox({ label, kg, state, detail, info }: { label: string; kg: number; state: 'active' | 'done' | 'next'; detail: string; info: string | null }) {
+  const frame = state === 'active' ? 'border-blue-600 ring-1 ring-blue-600 dark:border-blue-400 dark:ring-blue-400'
+    : state === 'done' ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950' : 'border-zinc-200 dark:border-zinc-700'
+  const muted = state === 'done' ? 'text-emerald-700 dark:text-emerald-300' : 'text-zinc-500 dark:text-zinc-400'
+  return (
+    <div className={`rounded-xl border px-2.5 py-2 ${frame}`}>
+      <div className={`flex items-center gap-1 text-[11px] font-semibold tracking-wide uppercase ${muted}`}>
+        {state === 'done' && <CheckDot className="h-3.5 w-3.5" />}{label}{info && <InfoPopover text={info} />}
+      </div>
+      <div className="mt-0.5 text-base font-semibold tabular-nums">{kg} kg</div>
+      <div className={`text-xs ${muted}`}>{detail}</div>
+    </div>
+  )
+}
+
+/**
+ * Way from the first weigh-in to the goal with Stage 1 as a station (decision 2 December 2026, variant A): filled up to
+ * the 7-day average, which rides along as a blue marker; a reached station turns green with a check.
+ */
+function GoalTrack({ start, startDate, now, stage1, reached, goal }: { start: number; startDate: string; now: number; stage1: number | null; reached: boolean; goal: number }) {
+  const pos = (x: number) => (start === goal ? 1 : Math.min(1, Math.max(0, (start - x) / (start - goal))))
+  const pct = (x: number) => `${(pos(x) * 100).toFixed(1)}%`
+  const at = pos(now)
+  const pillShift = at < 0.08 ? '0%' : at > 0.92 ? '-100%' : '-50%'
+  const done = pos(now) >= 1
+  return (
+    <div className="mt-4 px-2" aria-label={`From ${start} kg to ${goal} kg, now ${now.toFixed(1)} kg`}>
+      <div className="relative h-12">
+        <div className="absolute inset-x-0 top-[30px] h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-700" />
+        <div className="absolute left-0 top-[30px] h-1.5 rounded-full bg-gradient-to-r from-emerald-400 to-emerald-700 dark:from-emerald-500 dark:to-emerald-400" style={{ width: pct(now) }} />
+        <span className="absolute top-[25px] h-4 w-4 -translate-x-1/2 rounded-full border-[3px] border-zinc-400 bg-white dark:bg-zinc-900" style={{ left: '0%' }} />
+        {stage1 !== null && (reached
+          ? <span className="absolute top-[24px] -translate-x-1/2" style={{ left: pct(stage1) }}><CheckDot /></span>
+          : <span className="absolute top-[25px] h-4 w-4 -translate-x-1/2 rounded-full border-[3px] border-emerald-700 bg-white dark:border-emerald-400 dark:bg-zinc-900" style={{ left: pct(stage1) }} />)}
+        {done
+          ? <span className="absolute top-[24px] -translate-x-1/2" style={{ left: '100%' }}><CheckDot /></span>
+          : <span className="absolute top-[25px] h-4 w-4 -translate-x-1/2 rounded-full border-[3px] border-emerald-700 bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-400" style={{ left: '100%' }} />}
+        <span className="absolute top-0 flex flex-col items-center" style={{ left: pct(now), transform: `translateX(${pillShift})`, alignItems: pillShift === '0%' ? 'flex-start' : pillShift === '-100%' ? 'flex-end' : 'center' }}>
+          <span className="rounded-full bg-blue-600 px-1.5 py-px text-[11px] font-bold text-white tabular-nums">{now.toFixed(1)}</span>
+        </span>
+        <span className="absolute top-[27px] h-3 w-3 -translate-x-1/2 rounded-full border-2 border-white bg-blue-600 shadow-[0_0_0_1px_#2563eb] dark:border-zinc-900" style={{ left: pct(now) }} />
+      </div>
+      <div className="relative mt-1 h-8 text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
+        <span className="absolute left-0"><b className="font-semibold text-zinc-900 dark:text-zinc-100">{start}</b><br />{shortDay.format(new Date(`${startDate}T12:00:00`))}</span>
+        {stage1 !== null && pos(stage1) < 0.86 && pos(stage1) > 0.14 && (
+          <span className="absolute -translate-x-1/2 text-center" style={{ left: pct(stage1) }}><b className="font-semibold text-zinc-900 dark:text-zinc-100">{stage1}</b><br />Stage 1</span>
+        )}
+        <span className="absolute right-0 text-right"><b className="font-semibold text-zinc-900 dark:text-zinc-100">{goal}</b><br />{stage1 !== null ? 'Stage 2' : 'Goal'}</span>
+      </div>
+    </div>
+  )
+}
+
+function GoalWeightEditor({ goal, stage1, start, onSave, onCancel }: { goal: number; stage1: number | null; start: number; onSave: (kg: number, stage1: number | null) => void; onCancel: () => void }) {
+  const [draftStage, setDraftStage] = useState(stage1 === null ? '' : String(stage1))
+  const [draftGoal, setDraftGoal] = useState(String(goal))
+  const kg = Number(draftGoal.replace(',', '.'))
+  const validGoal = Number.isFinite(kg) && kg >= 30 && kg <= 300
+  const stageText = draftStage.trim()
+  const stage = stageText === '' ? null : Number(stageText.replace(',', '.'))
+  const validStage = stage === null || (Number.isFinite(stage) && stage >= 30 && stage <= 300 && stage !== kg && (stage - kg) * (start - kg) > 0)
+  const field = 'w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 text-sm tabular-nums dark:border-zinc-700'
+  return (
+    <div className="mt-3 grid gap-2">
+      <label className="flex items-center gap-2 text-sm"><span className="w-32">Stage 1 (optional)</span>
+        <input aria-label="Stage 1 in kg" inputMode="decimal" value={draftStage} onChange={(e) => setDraftStage(e.target.value)} className={field} /><span className="text-zinc-500">kg</span></label>
+      <label className="flex items-center gap-2 text-sm"><span className="w-32">Final goal</span>
+        <input aria-label="Final goal in kg" inputMode="decimal" value={draftGoal} onChange={(e) => setDraftGoal(e.target.value)} className={field} /><span className="text-zinc-500">kg</span></label>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">Stage 1 lies between your start and the final goal. Leave it empty for one goal only.</p>
+      <div className="flex items-center gap-2">
+        <button onClick={onCancel} className="ml-auto rounded-lg px-3 py-1.5 text-sm">Cancel</button>
+        <button disabled={!validGoal || !validStage} onClick={() => onSave(kg, stage)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">Save</button>
+      </div>
     </div>
   )
 }
@@ -201,9 +300,11 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
  * 7-day average, trend of the last 4 weeks up to the goal and the 80 % band to the right edge, clipped at the goal
  * (decisions 1 November 2026). The goal line is the bottom of the chart; month ticks on the axis.
  */
-function WeightGoalChart({ series, goal, forecast, today, rangeDays, marker = null }: {
+function WeightGoalChart({ series, goal, forecast, today, rangeDays, marker = null, stage = null }: {
   /** Start of creatine as a dashed blue line (decision 23 November 2026): explains water weight in the weeks after */
   marker?: { x: number; label: string } | null
+  /** Stage 1 as a dashed line (decision 2 December 2026): forecast day while open, day reached once reached */
+  stage?: { kg: number; inDays: number | null; reachedX: number | null } | null
   series: BodyWeightPoint[]
   goal: number | null
   forecast: Forecast | null
@@ -222,7 +323,7 @@ function WeightGoalChart({ series, goal, forecast, today, rangeDays, marker = nu
   const lo = goal !== null && goal <= Math.min(...values) ? goal : Math.floor(Math.min(...values) - 0.5)
   const hi = Math.ceil(Math.max(...values) + 0.3)
   const pl = 30
-  const pr = goal !== null ? 50 : 12
+  const pr = 12
   const pt = 8
   const pb = 22
   const X = (x: number) => pl + ((x - x0) / Math.max(1, x1 - x0)) * (width - pl - pr)
@@ -230,7 +331,7 @@ function WeightGoalChart({ series, goal, forecast, today, rangeDays, marker = nu
   const clampY = (y: number) => Math.min(hi, Math.max(lo, y))
 
   const ticks: number[] = []
-  for (let v = Math.ceil(lo / 2) * 2; v <= hi; v += 2) if (goal === null || v - goal >= 1) ticks.push(v)
+  for (let v = Math.ceil(lo / 2) * 2; v <= hi; v += 2) if ((goal === null || v - goal >= 1) && (stage === null || Math.abs(v - stage.kg) >= 1)) ticks.push(v)
   const months: { x: number; label: string }[] = []
   const start = addDays(today, x0)
   for (let d = new Date(start.getFullYear(), start.getMonth() + (start.getDate() === 1 ? 0 : 1), 1); ; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
@@ -281,10 +382,19 @@ function WeightGoalChart({ series, goal, forecast, today, rangeDays, marker = nu
             </g>
           )}
           <circle cx={X(last.x)} cy={Y(last.y)} r={4} fill="var(--viz-s1)" />
+          {stage && (
+            <g className="text-emerald-700 dark:text-emerald-400" opacity={stage.reachedX !== null ? 0.6 : 1}>
+              <line x1={pl} x2={width - pr} y1={Y(stage.kg)} y2={Y(stage.kg)} stroke="currentColor" strokeWidth={1.2} strokeDasharray="4 3" />
+              <text x={width - pr} y={Y(stage.kg) - 5} fontSize={11} fontWeight={600} fill="currentColor" textAnchor="end">{stage.kg} kg</text>
+              {stage.reachedX === null && stage.inDays !== null && stage.inDays <= x1 && <circle cx={X(stage.inDays)} cy={Y(stage.kg)} r={4} fill="var(--viz-surface)" stroke="currentColor" strokeWidth={2} />}
+              {stage.reachedX !== null && stage.reachedX >= x0 && <g transform={`translate(${X(stage.reachedX)},${Y(stage.kg)})`}>
+                <circle r={5} fill="currentColor" /><path d="M-2.5 0 l1.8 1.8 l3.4 -3.6" stroke="#fff" strokeWidth={1.4} fill="none" /></g>}
+            </g>
+          )}
           {goal !== null && (
             <g className="text-emerald-700 dark:text-emerald-400">
               <line x1={pl} x2={width - pr} y1={axisY} y2={axisY} stroke="currentColor" strokeWidth={1.2} />
-              <text x={width - pr + 6} y={axisY + 4} fontSize={11} fontWeight={600} fill="currentColor">{goal} kg</text>
+              <text x={width - pr} y={axisY - 5} fontSize={11} fontWeight={600} fill="currentColor" textAnchor="end">{goal} kg</text>
               {goalX !== null && goalX <= x1 && <circle cx={X(goalX)} cy={axisY} r={4} fill="var(--viz-surface)" stroke="currentColor" strokeWidth={2} />}
             </g>
           )}

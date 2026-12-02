@@ -5,9 +5,10 @@ import AppIcon from '../components/AppIcon'
 import { loadAnalytics, weeklyGoal } from '../lib/analytics'
 import { PROGRESS_RANGES, volumeBars, weightPoints, type ProgressRange } from '../lib/progress'
 import { readyToIncrease } from '../lib/progression'
-import { bodyWeightSeries } from '../lib/body'
+import { bodyWeightSeries, type BodyWeightPoint } from '../lib/body'
+import { goalStages } from '../lib/core/goalStages'
 import { finishedWorkouts } from '../lib/history'
-import { getWeeklyGoal } from '../lib/settings'
+import { getGoalPlan, getWeeklyGoal, type GoalPlan } from '../lib/settings'
 import { formatDuration } from '../lib/workout'
 import { homeOrder, suggestWorkout, type StartCard } from '../lib/home'
 
@@ -23,7 +24,7 @@ const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'num
 const dateFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
 async function loadSummary() {
-  const [data, goal, workouts, weights] = await Promise.all([loadAnalytics(), getWeeklyGoal(), finishedWorkouts(), bodyWeightSeries()])
+  const [data, goal, workouts, weights, plan] = await Promise.all([loadAnalytics(), getWeeklyGoal(), finishedWorkouts(), bodyWeightSeries(), getGoalPlan()])
   const now = new Date()
   const goal12 = weeklyGoal(data.workouts, 12, now, goal)
   return {
@@ -33,8 +34,18 @@ async function loadSummary() {
     weights,
     ready: await readyToIncrease(), goal, week: goal12.thisWeek, streak: goal12.streak,
     last: workouts[0] ?? null, weight: weights[0] ?? null,
+    stageLine: stageLine(weights, plan, now),
     weightWeekAgo: weights.find(w => Date.parse(w.entry.measured_on) <= now.getTime() - 7 * 86_400_000) ?? null,
   }
+}
+
+/** Stage of the goal on the body weight tile (decision 2 December 2026): kilos to the current stage, «Stage 1 reached» for 7 days. */
+function stageLine(weights: BodyWeightPoint[], plan: GoalPlan | null, now: Date): string | null {
+  if (!plan || plan.stage1 === null || !weights[0]) return null
+  const st = goalStages(weights, plan)
+  if (st.reachedOn && now.getTime() - Date.parse(`${st.reachedOn}T12:00:00`) < 7 * 86_400_000) return 'Stage 1 reached'
+  const left = Math.abs(weights[0].avg7 - st.target)
+  return `${left.toFixed(1)} kg to Stage ${st.stage}`
 }
 
 export default function HomeTab({ cards, running, onStart, onResume, onOpen }: Props) {
@@ -76,7 +87,7 @@ export default function HomeTab({ cards, running, onStart, onResume, onOpen }: P
         </button>
         <button onClick={() => onOpen('body')} className="home-summary home-weight">
           <span className="home-summary-label">Body weight <AppIcon name="scale" /></span>
-          {s.weight ? <><span className="home-metric">{s.weight.entry.weight_kg.toFixed(1)}<small>kg</small></span><span className="home-muted home-small">7-day avg {s.weight.avg7.toFixed(1)} kg</span><span className="home-weight-change">{s.weightWeekAgo ? `${signed(s.weight.avg7 - s.weightWeekAgo.avg7)} in 7 days` : dayFormat.format(new Date(`${s.weight.entry.measured_on}T12:00:00`))}</span><span className="home-small home-weight-link">Log weight <AppIcon name="arrow" /></span></> : <><span className="home-metric home-empty-metric">Log weight</span><span className="home-muted home-small">Track your first measurement</span></>}
+          {s.weight ? <><span className="home-metric">{s.weight.entry.weight_kg.toFixed(1)}<small>kg</small></span><span className="home-muted home-small">7-day avg {s.weight.avg7.toFixed(1)} kg</span><span className="home-weight-change">{s.weightWeekAgo ? `${signed(s.weight.avg7 - s.weightWeekAgo.avg7)} in 7 days` : dayFormat.format(new Date(`${s.weight.entry.measured_on}T12:00:00`))}</span>{s.stageLine && <span className="home-small home-weight-stage">{s.stageLine}</span>}<span className="home-small home-weight-link">Log weight <AppIcon name="arrow" /></span></> : <><span className="home-metric home-empty-metric">Log weight</span><span className="home-muted home-small">Track your first measurement</span></>}
         </button>
       </div>}
       {/* Weight steps and, for bodyweight and timed exercises, the next stage of the movement (decision 23 November 2026) */}

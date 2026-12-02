@@ -1,9 +1,9 @@
 import { db, type UserSetting } from './db'
 import { saveRows } from './sync'
-import { DEFAULT_NUTRITION, DEFAULT_TRAINING_SHARES, DEFAULT_WEEKLY_GOAL, parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal, type NutritionTargets, type TrainingShares, type WeeklyGoal } from './core/settings'
+import { DEFAULT_NUTRITION, DEFAULT_TRAINING_SHARES, DEFAULT_WEEKLY_GOAL, parseGoalPlan, parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal, type GoalPlan, type NutritionTargets, type TrainingShares, type WeeklyGoal } from './core/settings'
 
-export { DEFAULT_CREATINE, DEFAULT_NUTRITION, DEFAULT_TRAINING_SHARES, DEFAULT_WEEKLY_GOAL, parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal } from './core/settings'
-export type { Creatine, NutritionTargets, TrainingShares, WeeklyGoal } from './core/settings'
+export { DEFAULT_CREATINE, DEFAULT_NUTRITION, DEFAULT_TRAINING_SHARES, DEFAULT_WEEKLY_GOAL, parseGoalPlan, parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal } from './core/settings'
+export type { Creatine, GoalPlan, NutritionTargets, TrainingShares, WeeklyGoal } from './core/settings'
 
 // Settings shared across devices (table user_setting, migration 0009).
 // Each key has a fixed id, so all devices update the same row instead of creating duplicates.
@@ -83,14 +83,22 @@ export async function getGoalWeight(): Promise<number | null> {
   return row && row.deleted_at === null ? parseGoalWeight(row.value) : null
 }
 
-export async function saveGoalWeight(userId: string, kg: number): Promise<void> {
+/** Goal with optional Stage 1 (decision 2 December 2026); null when no goal is set. */
+export async function getGoalPlan(): Promise<GoalPlan | null> {
+  const row = await db.user_setting.get(GOAL_WEIGHT_ID)
+  return row && row.deleted_at === null ? parseGoalPlan(row.value) : null
+}
+
+export async function saveGoalWeight(userId: string, kg: number, stage1: number | null = null): Promise<void> {
   const value = parseGoalWeight(kg)
   if (value === null) return
+  const stage = stage1 === null ? null : parseGoalWeight(stage1)
+  const stored = stage !== null && stage !== value ? { kg: value, stage1: stage } : { kg: value }
   const existing = await db.user_setting.get(GOAL_WEIGHT_ID)
   const ts = new Date().toISOString()
   const row: UserSetting = existing
-    ? { ...existing, value: { kg: value }, deleted_at: null }
-    : { id: GOAL_WEIGHT_ID, user_id: userId, key: 'goal_weight', value: { kg: value }, created_at: ts, updated_at: ts, deleted_at: null }
+    ? { ...existing, value: stored, deleted_at: null }
+    : { id: GOAL_WEIGHT_ID, user_id: userId, key: 'goal_weight', value: stored, created_at: ts, updated_at: ts, deleted_at: null }
   await saveRows('user_setting', [row])
 }
 

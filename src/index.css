@@ -131,6 +131,8 @@ body {
 :root[data-theme="dark"] .home-weight .home-metric, :root[data-theme="dark"] .home-weight-change, :root[data-theme="dark"] .home-weight-link { color: #6ee7b7; }
 .home-empty-metric { font-size: 22px; }
 .home-weight-change { font-size: 12px; }
+.home-weight-stage { font-weight: 600; color: #047857; }
+:root[data-theme="dark"] .home-weight-stage { color: #6ee7b7; }
 .home-weight-link { display: flex; align-items: center; gap: 5px; margin-top: auto; }
 .home-weight-link .app-icon { width: 14px; height: 14px; }
 .home-track { display: block; height: 5px; background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 8px; overflow: hidden; margin-top: 2px; }

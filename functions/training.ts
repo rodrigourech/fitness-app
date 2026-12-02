@@ -11,7 +11,8 @@ import { displayName, effective, warmUpPlan } from '../src/lib/core/exercise.ts'
 import { durationReached, nextWeightAfter, progressionAdvice, trainingSessionsOf, workSets, type ProgressionAdvice, type TrainingSession } from '../src/lib/core/progression.ts'
 import { bestRepsSet, topSetOf, type TopSet } from '../src/lib/core/report.ts'
 import type { BodyWeight, Exercise, Template, TemplateExercise, TemplateSet, Workout, WorkoutExercise, WorkoutSet } from '../src/lib/core/rows.ts'
-import { parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal } from '../src/lib/core/settings.ts'
+import { parseGoalPlan, parseGoalWeight, parseNutrition, parseTrainingShares, parseWeeklyGoal } from '../src/lib/core/settings.ts'
+import { goalStages } from '../src/lib/core/goalStages.ts'
 import { effectiveReps, epley } from '../src/lib/core/stats.ts'
 import { weightForecast } from '../src/lib/forecast.ts'
 import { decidingReps } from '../src/lib/goal.ts'
@@ -525,8 +526,16 @@ export function trainingTool(name: string, args: Args, d: TrainingData, now: Dat
       const lines = inRange.map((p) => `${dateDe(p.entry.measured_on)} · ${kg(p.entry.weight_kg)} kg · Schnitt 7 Tage ${kg(p.avg7)} kg${p.entry.condition ? ` · ${cond[p.entry.condition] ?? p.entry.condition}` : ''}${p.entry.note ? ` · ${p.entry.note}` : ''}`)
       const f = weightForecast(trendWeighIns(series), today, goal)
       const latest = series[0]
+      const plan = parseGoalPlan(d.settings.get('goal_weight'))
       const summary = [latest ? `Letzter Eintrag ${dateDe(latest.entry.measured_on)} ${kg(latest.entry.weight_kg)} kg, Schnitt 7 Tage ${kg(latest.avg7)} kg` : 'Keine Gewichtseinträge',
         goal !== null ? `Zielgewicht ${kg(goal)} kg` : 'kein Zielgewicht gesetzt']
+      // Goal in two stages (decision 2 December 2026): Stage 1 counts when the rounded 7-day average passes it
+      if (plan?.stage1 != null) {
+        const st = goalStages(series, plan)
+        const sf = st.reachedOn ? null : weightForecast(trendWeighIns(series), today, plan.stage1)
+        summary.push(st.reachedOn ? `Etappe 1 ${kg(plan.stage1)} kg erreicht am ${dateDe(st.reachedOn)} (Schnitt 7 Tage); jetzt Etappe 2 ${kg(plan.goal)} kg`
+          : `Etappe 1 ${kg(plan.stage1)} kg noch offen (zählt, wenn der Schnitt 7 Tage darunter liegt)${st.firstBeyond ? `; erste Wägung darunter ${dateDe(st.firstBeyond.date)} ${kg(st.firstBeyond.kg)} kg` : ''}${sf?.goalInDays != null ? `; Prognose um ${dateDe(dayPlus(today, sf.goalInDays))}` : ''}`)
+      }
       if (f) {
         summary.push(`Trend (letzte 28 Tage, ${f.n} Messungen morgens nüchtern oder ohne Angabe): ${f.perWeek > 0 ? '+' : ''}${(Math.round(f.perWeek * 100) / 100).toFixed(2)} kg pro Woche, heute ${kg(f.at(0))} kg ± ${kg(f.band(0))} kg (80 %)`)
         if (goal !== null) summary.push(f.goalInDays !== null ? `Prognose Zielgewicht um ${dateDe(dayPlus(today, f.goalInDays))} (in ${f.goalInDays} Tagen; Band dort ± ${kg(f.band(f.goalInDays))} kg)` : 'Prognose: Ziel wird mit dem aktuellen Trend innerhalb eines Jahres nicht erreicht')
@@ -540,8 +549,9 @@ export function trainingTool(name: string, args: Args, d: TrainingData, now: Dat
       const shares = parseTrainingShares(d.settings.get('training_shares'))
       const weekly = parseWeeklyGoal(d.settings.get('weekly_goal'))
       const goal = parseGoalWeight(d.settings.get('goal_weight'))
+      const plan = parseGoalPlan(d.settings.get('goal_weight'))
       return [
-        `Zielgewicht: ${goal !== null ? `${kg(goal)} kg` : 'nicht gesetzt'}`,
+        `Zielgewicht: ${goal !== null ? `${kg(goal)} kg` : 'nicht gesetzt'}${plan?.stage1 != null ? ` (Etappe 1: ${kg(plan.stage1)} kg, danach Etappe 2: ${kg(plan.goal)} kg)` : ''}`,
         `Bedarf ${thousands(n.needKcal)} kcal, Defizitziel ${thousands(n.deficitKcal)} kcal, Tagesziel ${thousands(n.needKcal - n.deficitKcal)} kcal`,
         `Protein mindestens ${n.proteinG} g`,
         `Kreatin: ${n.creatine ? `${kg(n.creatine.doseG)} g täglich seit ${dateDe(n.creatine.since)}` : 'nicht eingetragen'}`,
