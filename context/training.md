@@ -5,7 +5,7 @@ Stand 5. November 2026.
 ## **Plan**
 
 - Seit 9. Okt 2026: Main Day A (Montag) und Main Day B (Donnerstag oder Freitag), Ganzkörper an Maschinen und Kurzhanteln
-- Dazu 7 km Laufen an einem freien Tag, Pace etwa 5:00 bis 5:20 min/km
+- Dazu 7 km Laufen an einem freien Tag, Pace etwa 5:00 bis 5:20 min/km; seit Dez 2026 vorerst gestrichen, die Vorlage «Run» bleibt aktiv (Entscheid Rodrigo 2. Dez 2026)
 - 1 bis 2 Wiederholungen in Reserve, kein Muskelversagen
 - Fokus Oberkörper, Beinvolumen bewusst tief (etwa 3 Sätze pro Woche und Muskel)
 - Seit 1. Nov 2026 Lateral Raise (Machine) statt Cable in Main Day A und Main Day B; Cable bleibt als Alternative
@@ -55,3 +55,6 @@ Stand 5. November 2026.
 - Zwei Stockwerke: Beinmaschinen, Lat Pulldown, Seated Row und Lateral Raise (Machine) unten, alles andere oben; Reihenfolge nach Stockwerk mit genau einem Wechsel (Nov 2026)
 - Reihenfolge (Nov 2026): Main Day A Lat Pulldown, Leg Press, Lateral Raise (unten), danach oben Incline Chest Press, Chest-Supported Row, Pushdown, Preacher Curl; Main Day B Seated Row, Seated Leg Curl, Lateral Raise (unten), danach oben Chest Press, Seated Dip, Preacher Curl; Lateral Raise (Cable) steht oben und darf ausserhalb der Reihenfolge gemacht werden
 - Geräte und Gewichtsstufen stehen in docs/UEBERGABE.md (Abschnitt Geräte)
+- Brust verletzt (Ziehen unter dem Schlüsselbein), Incline Chest Press am 30. Nov 2026 ausgelassen; am 2. Dez 2026 schmerzfrei, Test im Gym am selben Tag
+- Stagnation bei Triceps Pushdown V-Grip und Chest-Supported Row ist für ihn in Ordnung, keine Änderung (Dez 2026)
+- Backlog: Aufwärmroutine für Full Body A und B besprechen und danach in der App abbilden (Nov 2026)

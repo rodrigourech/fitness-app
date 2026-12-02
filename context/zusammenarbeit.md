@@ -27,6 +27,9 @@ Stand 1. November 2026.
 | Food Tracking | Sagen, was er isst (Text, Sprache, Foto); Claude fragt Fehlendes nach und trägt nach seinem Ok in die App ein; alternativ direkt im Food-Tab | ein Chat, bei Bedarf neu |
 | Fitness-Coaching | Fragen zu Training, Ernährung, Fortschritt, Coach-Vorgaben | pro Thema oder Monat ein neuer Chat |
 | App-Entwicklung | Features und Fehler der App | Claude-Code-Sitzung mit dem Repo, eine pro Feature |
+| Analytics (Nov 2026) | Auswertungen von Training, Gewicht und Ernährung, mit Dashboard als Artifact | pro Thema ein Chat |
 
 - Allgemeine Themen ohne Fitness-Bezug laufen ausserhalb des Projekts
 - Wissen gehört in diesen Ordner, nicht in lange Chats; lange Chats werden gekürzt und verlieren Details
+- Messwerte jeden Montag über den Weekly Check-in in der App, auf den nächsten Tag verschiebbar (Dez 2026)
+- Plananpassungen (Vorlagen, Übungen) macht Claude im Coaching-Chat direkt über den Connector mit Vorschau und «ja» (seit 29. Nov 2026)
