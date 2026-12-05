@@ -118,7 +118,7 @@ export default function CookMode({ recipe: r, portions, photo, onClose, onDone }
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <p className="mt-5 text-xs font-semibold tracking-widest text-zinc-500 uppercase dark:text-zinc-400">Step {index + 1} of {total}</p>
-            <StepText text={stepText(step, r.items)} className="mt-2 flex flex-col gap-1 text-lg leading-snug font-semibold" />
+            <StepText text={stepText(step, r.items)} className="mt-2 flex flex-col gap-1 text-base leading-snug font-medium" />
             {used.length > 0 && (
               <div className="mt-5 rounded-2xl border border-zinc-200 px-3.5 py-1 dark:border-zinc-800">
                 <div className="pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">You need</div>
