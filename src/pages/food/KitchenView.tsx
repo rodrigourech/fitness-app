@@ -4,7 +4,7 @@ import Sheet from '../../components/Sheet'
 import { useSwipeX } from '../../hooks/useSwipeX'
 import { db, type FoodCategory, type FoodItem, type FridgeItem, type InventoryItem, type StockLocation } from '../../lib/db'
 import { CATEGORIES, CATEGORY_LABEL, categoryAt, localDay } from '../../lib/food'
-import { LOCATIONS, LOCATION_LABEL, addStock, closeStock, keepStock, needsReview, setStockLeft, stockAmount, stockState, visibleStock } from '../../lib/kitchen'
+import { LOCATIONS, LOCATION_LABEL, addStock, closeStock, keepStock, needsReview, setStockLeft, setStockLocation, stockAmount, stockState, visibleStock } from '../../lib/kitchen'
 import { discardFridge, eatFromFridge, freshState } from '../../lib/recipe'
 
 // Kitchen (spec section 7) and the fridge section in the Day view (section 6). Stock is grouped by Fridge, Freezer and
@@ -260,10 +260,13 @@ function AddStockSheet({ userId, staples, onClose }: { userId: string; staples: 
 
 function EditStockSheet({ userId, item, onClose }: { userId: string; item: InventoryItem; onClose: () => void }) {
   const [left, setLeft] = useState(item.qty_left === null ? '' : String(item.qty_left))
+  const [location, setLocation] = useState<StockLocation>(item.location)
   const [confirm, setConfirm] = useState<'used_up' | 'discard' | null>(null)
   const save = async () => {
     const v = Number(left.replace(',', '.'))
-    if (item.tracked && Number.isFinite(v)) await setStockLeft(userId, item, v)
+    if (location !== item.location) await setStockLocation(item, location)
+    const moved = location !== item.location ? { ...item, location } : item
+    if (item.tracked && Number.isFinite(v) && v !== item.qty_left) await setStockLeft(userId, moved, v)
     onClose()
   }
   if (confirm) {
@@ -272,6 +275,12 @@ function EditStockSheet({ userId, item, onClose }: { userId: string; item: Inven
   }
   return (
     <Sheet title={item.name} onClose={onClose}>
+      <div role="radiogroup" aria-label="Location" className="mb-3 grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800">
+        {LOCATIONS.map((l) => (
+          <button key={l} role="radio" aria-checked={location === l} onClick={() => setLocation(l)}
+            className={`rounded-md py-1.5 text-sm font-semibold ${location === l ? 'bg-white shadow-sm dark:bg-zinc-700' : 'text-zinc-500 dark:text-zinc-400'}`}>{LOCATION_LABEL[l]}</button>
+        ))}
+      </div>
       {item.tracked && (
         <label className="flex items-center justify-between text-sm font-semibold">Left ({item.unit === 'piece' ? 'pieces' : item.unit})
           <input inputMode="decimal" value={left} onChange={(e) => setLeft(e.target.value)} className="h-10 w-28 rounded-lg border border-zinc-200 bg-white px-2 text-right text-base tabular-nums dark:border-zinc-700 dark:bg-zinc-900" />
@@ -281,7 +290,7 @@ function EditStockSheet({ userId, item, onClose }: { userId: string; item: Inven
         <button onClick={() => setConfirm('used_up')} className="rounded-xl border border-zinc-200 py-3 text-sm font-semibold dark:border-zinc-700">Used up</button>
         <button onClick={() => setConfirm('discard')} className="rounded-xl border border-zinc-200 py-3 text-sm font-semibold text-red-600 dark:border-zinc-700 dark:text-red-400">Discard</button>
       </div>
-      {item.tracked && <button onClick={() => void save()} className="mt-2 w-full rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Save</button>}
+      <button onClick={() => void save()} className="mt-2 w-full rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Save</button>
     </Sheet>
   )
 }

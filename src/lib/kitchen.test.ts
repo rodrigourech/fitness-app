@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InventoryItem } from './db'
-import { deduct, defaultShelfDays, needOf, needsReview, stockAmount, visibleStock } from './kitchen'
+import { deduct, defaultShelfDays, inStockUnit, needOf, needsReview, stockAmount, visibleStock } from './kitchen'
 
 const now = new Date('2026-11-20T12:00:00')
 function item(id: string, qty: number | null, best: string | null, extra: Partial<InventoryItem> = {}): InventoryItem {
@@ -15,6 +15,16 @@ describe('kitchen stock (decision 19 November 2026)', () => {
     expect(needOf({ food_item_id: 'a', amount: '2 ×' })).toEqual({ food_item_id: 'a', qty: 2, unit: 'piece' })
     expect(needOf({ food_item_id: 'a', amount: '1 serving' })).toBeNull()
     expect(needOf({ food_item_id: null, amount: '250 g' })).toBeNull()
+  })
+
+  it('converts ml and g 1:1 and g to pieces with the pack size (fix 5 December 2026)', () => {
+    const drink = item('d', 1000, null, { food_item_id: 'drink', unit: 'ml' })
+    const cups = item('c', 4, null, { food_item_id: 'skyr', unit: 'piece' })
+    const sizes = new Map([['skyr', { piece_g: null, package_g: 170 }]])
+    expect(inStockUnit({ food_item_id: 'drink', qty: 500, unit: 'g' }, 'ml')).toBe(500)
+    const d = deduct([drink, cups], [{ food_item_id: 'drink', qty: 500, unit: 'g' }, { food_item_id: 'skyr', qty: 170, unit: 'g' }], 'meal', null, now, sizes)
+    expect(d.items.map((i) => [i.id, i.qty_left])).toEqual([['d', 500], ['c', 3]])
+    expect(deduct([cups], [{ food_item_id: 'skyr', qty: 170, unit: 'g' }], 'meal', null, now).moves).toHaveLength(0)
   })
 
   it('takes the oldest stock first and never goes below zero', () => {

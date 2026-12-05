@@ -43,17 +43,37 @@ function fifo(a: InventoryItem, b: InventoryItem): number {
   return da !== dbb ? da.localeCompare(dbb) : a.created_at.localeCompare(b.created_at)
 }
 
+export type Sizes = Map<string, { piece_g: number | null; package_g: number | null }>
+
+/**
+ * Need in the unit of a stock item (fix 5 December 2026, as in the connector): g and ml 1:1, g and pieces via the piece
+ * or package size of the staple; null when it cannot be converted.
+ */
+export function inStockUnit(need: Need, unit: InventoryItem['unit'], sizes?: Sizes): number | null {
+  if (!unit) return null
+  if (need.unit === unit) return need.qty
+  const mass = (u: string) => u === 'g' || u === 'ml'
+  if (mass(need.unit) && mass(unit)) return need.qty
+  const s = sizes?.get(need.food_item_id)
+  const size = s?.piece_g ?? s?.package_g ?? null
+  if (!size) return null
+  const v = mass(need.unit) && unit === 'piece' ? need.qty / size : need.unit === 'piece' && mass(unit) ? need.qty * size : null
+  return v === null ? null : Math.round(v * 10) / 10
+}
+
 /** Takes the needs off the stock (pure): FIFO, never below zero, untracked items untouched, missing items skipped. */
-export function deduct(stock: InventoryItem[], needs: Need[], reason: StockReason, entryId: string | null, now: Date): Deduction {
+export function deduct(stock: InventoryItem[], needs: Need[], reason: StockReason, entryId: string | null, now: Date, sizes?: Sizes): Deduction {
   const changed = new Map<string, InventoryItem>()
   const moves: Deduction['moves'] = []
   const ts = now.toISOString()
   for (const need of needs) {
-    let rest = need.qty
-    const candidates = stock
+    const live = stock
       .map((s) => changed.get(s.id) ?? s)
-      .filter((s) => s.deleted_at === null && s.tracked && s.food_item_id === need.food_item_id && s.unit === need.unit && (s.qty_left ?? 0) > 0)
-      .sort(fifo)
+      .filter((s) => s.deleted_at === null && s.tracked && s.food_item_id === need.food_item_id && (s.qty_left ?? 0) > 0)
+    // Same unit first, otherwise the first unit the need converts to
+    const unit = live.some((s) => s.unit === need.unit) ? need.unit : live.map((s) => s.unit).find((u) => inStockUnit(need, u, sizes) !== null) ?? null
+    const candidates = live.filter((s) => unit !== null && s.unit === unit).sort(fifo)
+    let rest = unit ? inStockUnit(need, unit, sizes) ?? 0 : 0
     for (const s of candidates) {
       if (rest <= 0) break
       const take = Math.min(rest, s.qty_left ?? 0)
@@ -82,8 +102,9 @@ async function apply(userId: string, d: Deduction, now: Date): Promise<void> {
 export async function consumeItems(userId: string, items: Pick<FoodEntryItem, 'food_item_id' | 'amount'>[], reason: StockReason, entryId: string | null, now = new Date()): Promise<InventoryItem[]> {
   const needs = items.map(needOf).filter((n): n is Need => n !== null)
   if (needs.length === 0) return []
-  const stock = await db.inventory_item.toArray()
-  const d = deduct(stock, needs, reason, entryId, now)
+  const [stock, staples] = await Promise.all([db.inventory_item.toArray(), db.food_item.bulkGet([...new Set(needs.map((n) => n.food_item_id))])])
+  const sizes: Sizes = new Map(staples.filter((x) => x !== undefined).map((x) => [x!.id, { piece_g: x!.piece_g, package_g: x!.package_g }]))
+  const d = deduct(stock, needs, reason, entryId, now, sizes)
   await apply(userId, d, now)
   return d.items
 }
@@ -158,6 +179,11 @@ export async function setStockLeft(userId: string, item: InventoryItem, left: nu
   const delta = value - (item.qty_left ?? 0)
   await saveRows('inventory_item', [{ ...item, qty_left: value, last_used_at: now.toISOString() }])
   if (delta !== 0) await apply(userId, { items: [], moves: [{ item_id: item.id, delta, reason: 'correction', food_entry_id: null }] }, now)
+}
+
+/** Moves an item to another place (fix 5 December 2026: the location could not be changed). */
+export async function setStockLocation(item: InventoryItem, location: StockLocation): Promise<void> {
+  if (item.location !== location) await saveRows('inventory_item', [{ ...item, location }])
 }
 
 /** «Used up» or «Discard»: the item leaves the stock with a move for the rest. */

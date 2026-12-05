@@ -5,15 +5,17 @@ import AppIcon from '../components/AppIcon'
 import { loadAnalytics, weeklyGoal } from '../lib/analytics'
 import { PROGRESS_RANGES, volumeBars, weightPoints, type ProgressRange } from '../lib/progress'
 import { readyToIncrease } from '../lib/progression'
-import { bodyWeightSeries, type BodyWeightPoint } from '../lib/body'
+import { bodyWeightSeries, todayLocal, type BodyWeightPoint } from '../lib/body'
 import { goalStages } from '../lib/core/goalStages'
 import { finishedWorkouts } from '../lib/history'
 import { getGoalPlan, getWeeklyGoal, type GoalPlan } from '../lib/settings'
 import { formatDuration } from '../lib/workout'
 import { homeOrder, suggestWorkout, type StartCard } from '../lib/home'
+import CheckinSheet, { CheckinCard } from '../components/CheckinSheet'
 
 export type HomeTarget = 'templates' | 'exercises' | 'history' | 'stats' | 'body' | 'photos' | 'trash' | 'account' | 'info'
 interface Props {
+  userId: string
   cards: StartCard[] | undefined
   running: boolean
   onStart: (templateId: string) => void
@@ -48,7 +50,9 @@ function stageLine(weights: BodyWeightPoint[], plan: GoalPlan | null, now: Date)
   return `${left.toFixed(1)} kg to Stage ${st.stage}`
 }
 
-export default function HomeTab({ cards, running, onStart, onResume, onOpen }: Props) {
+export default function HomeTab({ userId, cards, running, onStart, onResume, onOpen }: Props) {
+  const [checkin, setCheckin] = useState(false)
+  const today = todayLocal()
   const s = useLiveQuery(loadSummary, [])
   const [picked, setPicked] = useState<string | null>(null)
   const [visitedAt] = useState(() => new Date())
@@ -76,7 +80,9 @@ export default function HomeTab({ cards, running, onStart, onResume, onOpen }: P
           <button onClick={() => onOpen('templates')} className="home-primary">Open workouts <AppIcon name="arrow" /></button>
         </>}
       </section>
+      {checkin && <CheckinSheet userId={userId} today={today} onClose={() => setCheckin(false)} />}
       <div className="home-side">
+      <CheckinCard userId={userId} today={today} onOpen={() => setCheckin(true)} />
       {s && <div className="home-summary-grid">
         <button onClick={() => onOpen('stats')} className="home-summary home-week">
           <span className="home-summary-label">This week <AppIcon name="calendar" /></span>

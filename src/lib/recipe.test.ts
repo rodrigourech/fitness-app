@@ -35,9 +35,13 @@ describe('recipes (decision 19 November 2026)', () => {
     expect(stepParts(pasta.steps[0]!, pasta.items, 2)).toEqual([{ text: 'Pasta ' }, { amount: '140 g' }, { text: ' in gesalzenem Wasser kochen, etwas Pastawasser beiseitestellen.' }])
   })
 
-  it('filters by category, protein type and name', () => {
-    expect(filterRecipes(recipes, 'meal', 'beef', '').map((r) => r.name)).toEqual(['Beef Tacos', 'Rindshack mit Reis und Bohnen', 'Rindshack mit Tomaten, Reis und Quark', 'Türkische Pasta mit Skyr'])
+  it('filters by category, source, name and ingredient (5 December 2026)', () => {
     expect(filterRecipes(recipes, 'snack', 'all', 'toast')).toHaveLength(1)
+    // Ingredient search: Skyr is an ingredient of the Turkish pasta and the chicken tacos
+    expect(filterRecipes(recipes, 'meal', 'all', 'skyr').map((r) => r.name)).toEqual(expect.arrayContaining(['Türkische Pasta mit Skyr', 'Chicken Tacos']))
+    const tagged = recipes.map((r) => (r.name === 'Chicken Tacos' ? { ...r, source: 'instagram' as const } : r))
+    expect(filterRecipes(tagged, 'meal', 'instagram', '').map((r) => r.name)).toEqual(['Chicken Tacos'])
+    expect(filterRecipes(tagged, 'meal', 'own', '')).toHaveLength(0)
   })
 
   it('plans portions on days and in the fridge; fridge portions do not count yet', () => {

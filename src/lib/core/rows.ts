@@ -132,6 +132,15 @@ export interface BodyWeight extends SyncColumns {
   purged_at?: string | null
 }
 
+/** Weekly check-in (decision 2 December 2026, migration 0067): waist at the navel and body fat of the Beurer scale; the weight
+ * stays in body_weight. One row per day. */
+export interface BodyMeasurement extends SyncColumns {
+  measured_on: string
+  waist_cm: number | null
+  body_fat_pct: number | null
+  note: string | null
+}
+
 export type PhotoPose = 'front' | 'side' | 'back'
 
 /** Metadata of an encrypted progress photo; the bytes live in the bucket body-photos (migration 0010). */
@@ -237,7 +246,13 @@ export interface Recipe extends SyncColumns {
   notes: string | null
   items: RecipeItem[]
   steps: RecipeStep[]
+  /** Where the recipe comes from (decision 5 December 2026, migration 0067); missing on rows from before */
+  source?: RecipeSource | null
+  /** Account (e.g. @name) or link of the source */
+  source_ref?: string | null
 }
+
+export type RecipeSource = 'instagram' | 'own' | 'web' | 'other'
 
 /** Cooked portions without a day; values and items per portion, frozen when cooked. */
 export interface FridgeItem extends SyncColumns {

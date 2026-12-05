@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { buildPreview, buildRecipe, handle, recipePreviewText, itemValues, previewEntries, previewText, recipePreview, scaledAmount, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
+import { buildPreview, buildRecipe, handle, recipePreviewText, itemValues, stockQty, previewEntries, previewText, recipePreview, scaledAmount, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
 
 const KEY = 'k'.repeat(40)
 const env: FoodEnv = { FOOD_MCP_KEY: KEY, FOOD_DATABASE_URL: 'postgresql://food:pw@ep-x.eu-central-1.aws.neon.tech/neondb', FOOD_USER_ID: 'u1' }
@@ -24,7 +24,8 @@ function fakeSql() {
   const recipes: Record<string, unknown>[] = [RECIPE]
   const sql: Sql = async (q, p = []) => {
     if (q.startsWith('update public.inventory_item set last_used_at')) return []
-    if (q.startsWith('select id, name, qty_left from public.inventory_item')) return stock.filter((r) => r.food_item_id === p[1] && r.unit === p[2] && Number(r.qty_left) > 0)
+    if (q.startsWith('select id, name, qty_left, unit from public.inventory_item')) return stock.filter((r) => r.food_item_id === p[1] && Number(r.qty_left) > 0)
+    if (q.startsWith('select name from public.inventory_item')) return stock.filter((r) => Number(r.qty_left) > 0).map((r) => ({ name: r.name }))
     if (q.startsWith('update public.inventory_item set qty_left = $2, last_used_at')) { const r = stock.find((x) => x.id === p[0])!; r.qty_left = p[1]; return [] }
     if (q.startsWith('insert into public.inventory_move')) { moves.push({ item_id: p[2], delta: p[3], reason: p[4], food_entry_id: q.includes('food_entry_id') ? p[5] : null }); return [] }
     if (q.startsWith('select item_id, delta from public.inventory_move')) return moves.filter((m) => m.food_entry_id === p[1] && (m.reason === 'meal' || m.reason === 'recipe'))
@@ -131,7 +132,7 @@ describe('food connector', () => {
     const tools = await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, sql)
     expect(tools.json.result.tools.map((t: { name: string }) => t.name)).toEqual(['list_staples', 'add_staple', 'delete_staple', 'preview_meal', 'confirm_meal', 'get_day', 'delete_entry',
       'list_recipes', 'get_recipe', 'preview_recipe', 'confirm_recipe', 'delete_recipe', 'log_recipe', 'list_fridge', 'eat_from_fridge', 'discard_fridge_item', 'preview_stock_add', 'confirm_stock_add', 'list_stock', 'adjust_stock',
-      'list_workouts', 'get_workout', 'exercise_history', 'list_templates', 'list_exercises', 'weekly_volume', 'body_weight', 'get_targets',
+      'list_workouts', 'get_workout', 'exercise_history', 'list_templates', 'list_exercises', 'weekly_volume', 'body_weight', 'body_measurements', 'get_targets',
       'preview_template', 'confirm_template', 'preview_archive_template', 'confirm_archive_template', 'preview_exercise', 'confirm_exercise'])
     const preview = await call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'preview_meal', arguments: { category: 'lunch', items: [{ staple_id: RICE.id, quantity: 75, unit: 'g' }] } } }, sql)
     expect(entries).toHaveLength(0)
@@ -176,6 +177,21 @@ describe('food connector', () => {
     expect(previewEntries(p)).toHaveLength(1)
     expect(previewText(p, null)).toContain('Kühlschrank       1 Portion · essen bis 2026-11-04')
     expect(() => recipePreview(r, { portions_cooked: 2, schedule: [{ category: 'dinner' }] }, NOW)).toThrow(/one element per cooked portion/)
+  })
+
+  it('stock fixes 5 December 2026: units convert, single packs whole, source on recipes', () => {
+    expect(stockQty({ qty: 500, unit: 'ml' }, 'g')).toBe(500)
+    expect(stockQty({ qty: 250, unit: 'g' }, 'piece', MINCE)).toBe(1)
+    expect(stockQty({ qty: 2, unit: 'piece' }, 'g', OIL)).toBe(10)
+    expect(stockQty({ qty: 100, unit: 'g' }, 'piece', RICE)).toBeNull()
+    // Staple without amount: one pack (with pack size) or one piece
+    expect(itemValues({ staple_id: MINCE.id } as never, [MINCE, RICE, OIL]).amount).toBe('250 g')
+    expect(itemValues({ staple_id: OIL.id } as never, [MINCE, RICE, OIL]).amount).toBe('1 Stück')
+    expect(() => itemValues({ staple_id: RICE.id } as never, [MINCE, RICE, OIL])).toThrow(/Quantity missing/)
+    const r = buildRecipe({ name: 'Wrap', category: 'meal', portions: 1, items: [{ staple_id: MINCE.id, quantity: 200, unit: 'g' }], source: 'instagram', source_ref: '@koch' }, [MINCE])
+    expect(r).toMatchObject({ source: 'instagram', source_ref: '@koch' })
+    expect(recipePreviewText({ id: 'x', ...r }, true)).toContain('Quelle      Instagram (@koch)')
+    expect(() => buildRecipe({ name: 'W', category: 'meal', portions: 1, items: [{ staple_id: MINCE.id, quantity: 200, unit: 'g' }], source: 'tiktok' }, [MINCE])).toThrow(/source/)
   })
 
   it('stock: units from amounts, purchase preview with pack size and usual shelf life', () => {

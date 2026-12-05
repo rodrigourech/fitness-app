@@ -27,7 +27,7 @@ const DAY = 86_400_000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
-export const TRAINING_INSTRUCTIONS = `Training data (read only): list_workouts, get_workout, exercise_history, list_templates, list_exercises, weekly_volume, body_weight and get_targets read the app's data for analyses (progression, volume per muscle, stagnation, weight trend). They never write; workouts and body weight are changed only in the app, templates and exercises through the plan tools below. Values (progression status, recommended weight, sets per muscle, 7-day average, trend and forecast) are computed on the server exactly as in the app; do not recompute them, explain them. For questions about a single exercise use exercise_history; for the plan use list_templates.`
+export const TRAINING_INSTRUCTIONS = `Training data (read only): list_workouts, get_workout, exercise_history, list_templates, list_exercises, weekly_volume, body_weight, body_measurements and get_targets read the app's data for analyses (progression, volume per muscle, stagnation, weight trend). They never write; workouts and body weight are changed only in the app, templates and exercises through the plan tools below. Values (progression status, recommended weight, sets per muscle, 7-day average, trend and forecast) are computed on the server exactly as in the app; do not recompute them, explain them. For questions about a single exercise use exercise_history; for the plan use list_templates.`
 
 // --- loading ---------------------------------------------------------------------------------------
 
@@ -316,6 +316,10 @@ export const TRAINING_TOOLS = [
     name: 'body_weight', description: 'Read only. Weigh-ins in a period (default the last 90 days) with 7-day average, trend per week and forecast to the goal weight as in the app (last 28 days, morning fasted or without condition, 80 % band).',
     inputSchema: { type: 'object', properties: rangeProps },
   },
+  {
+    name: 'body_measurements', description: 'Read only. Weekly check-in values (waist at the navel in cm, body fat of the Beurer scale in %, trend only) with the weight of the same day, in a period (default the last 180 days), newest first.',
+    inputSchema: { type: 'object', properties: rangeProps },
+  },
   { name: 'get_targets', description: 'Read only. Targets of the app: goal weight, daily need, deficit, kcal target, protein minimum, creatine, warm-up and back-off shares, workouts per week.', inputSchema: { type: 'object', properties: {} } },
 ] as const
 
@@ -362,7 +366,29 @@ export function familyOf(d: TrainingData, ex: Exercise): { id: string; role: str
 
 export async function callTrainingTool(name: string, args: Args, ctx: { sql: Sql; user: string; now: Date }): Promise<{ text: string }> {
   const d = await loadTraining(ctx.sql, ctx.user)
+  if (name === 'body_measurements') {
+    // Weekly check-in (decision 2 December 2026, migration 0067)
+    const { from, to } = range(args, ctx.now, 180)
+    const ms = await ctx.sql('select measured_on::text as day, waist_cm, body_fat_pct from public.body_measurement where user_id = $1 and deleted_at is null and measured_on between $2 and $3 order by measured_on desc', [ctx.user, from, to])
+    return { text: measurementsText(ms, d, from, to) }
+  }
   return { text: trainingTool(name, args, d, ctx.now) }
+}
+
+/** Check-in values with the weight of the same day, newest first. */
+export function measurementsText(ms: Record<string, unknown>[], d: Pick<TrainingData, 'weights'>, from: string, to: string): string {
+  if (!ms.length) return `Keine Check-in-Werte vom ${dateDe(from)} bis ${dateDe(to)}.`
+  const weights = new Map(d.weights.map((w) => [w.measured_on, w.weight_kg]))
+  const num1 = (v: unknown) => (v === null || v === undefined ? null : Number(v))
+  const lines = ms.map((m, i) => {
+    const waist = num1(m.waist_cm)
+    const fat = num1(m.body_fat_pct)
+    const prevWaist = ms[i + 1] ? num1(ms[i + 1]!.waist_cm) : null
+    const dw = waist !== null && prevWaist !== null ? ` (${waist - prevWaist >= 0 ? '+' : '−'}${kg(Math.abs(waist - prevWaist))})` : ''
+    const w = weights.get(String(m.day))
+    return `${dateDe(String(m.day))} · Gewicht ${w !== undefined ? `${kg(w)} kg` : '–'} · Bauchumfang ${waist !== null ? `${kg(waist)} cm${dw}` : '–'} · Körperfett ${fat !== null ? `${kg(fat)} %` : '–'}`
+  })
+  return `Weekly Check-in vom ${dateDe(from)} bis ${dateDe(to)}, neueste zuerst (Körperfett der Beurer-Waage nur als Trend)\n${lines.join('\n')}`
 }
 
 export function trainingTool(name: string, args: Args, d: TrainingData, now: Date): string {

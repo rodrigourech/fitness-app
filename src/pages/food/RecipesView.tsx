@@ -2,14 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState, type ReactNode } from 'react'
 import Sheet from '../../components/Sheet'
 import { useSwipeX } from '../../hooks/useSwipeX'
-import { db, type FoodCategory, type FoodItem, type ProteinType, type Recipe, type RecipeCategory, type RecipeItem } from '../../lib/db'
+import { db, type FoodCategory, type FoodItem, type ProteinType, type Recipe, type RecipeCategory, type RecipeItem, type RecipeSource } from '../../lib/db'
 import { CATEGORY_LABEL, addDaysKey, categoryAt, localDay, stapleValues } from '../../lib/food'
 import {
-  PROTEIN_COLOR,
   PROTEIN_LABEL,
   PROTEIN_TYPES,
   RECIPE_CATEGORIES,
   RECIPE_CATEGORY_LABEL,
+  RECIPE_SOURCES,
+  RECIPE_SOURCE_LABEL,
   defaultRecipePlan,
   deleteRecipe,
   filterRecipes,
@@ -49,17 +50,12 @@ function dayShort(day: string, today: string): string {
   return `${WEEKDAY[d.getDay()]} ${d.getDate()}`
 }
 
-export function ProteinDot({ type, size = 12 }: { type: ProteinType | null; size?: number }) {
-  if (!type) return null
-  return <span aria-hidden="true" className="inline-block shrink-0 rounded-full" style={{ width: size, height: size, background: PROTEIN_COLOR[type] }} />
-}
-
 export default function RecipesView({ userId }: { userId: string }) {
   const recipes = useLiveQuery(() => db.recipe.toArray(), [])
   const staples = useLiveQuery(() => db.food_item.toArray(), [])
   const covers = useLiveQuery(() => recipeCovers(), [])
   const [category, setCategory] = useState<RecipeCategory>('meal')
-  const [protein, setProtein] = useState<ProteinType | 'all'>('all')
+  const [source, setSource] = useState<RecipeSource | 'all'>('all')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [edit, setEdit] = useState<Recipe | null>(null)
@@ -67,7 +63,8 @@ export default function RecipesView({ userId }: { userId: string }) {
   if (recipes === undefined || staples === undefined) return null
 
   const live = recipes.filter((r) => r.deleted_at === null)
-  const shown = filterRecipes(live, category, protein, query)
+  const shown = filterRecipes(live, category, source, query)
+  const sources = RECIPE_SOURCES.filter((x) => live.some((r) => r.category === category && r.source === x))
   const current = open ? live.find((r) => r.id === open) : undefined
 
   const remove = async (r: Recipe) => {
@@ -91,23 +88,23 @@ export default function RecipesView({ userId }: { userId: string }) {
         })}
       </div>
 
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search recipes" aria-label="Search recipes"
+      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ingredient" aria-label="Search recipes"
         className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-base dark:border-zinc-700 dark:bg-zinc-900" />
 
-      {category === 'meal' && (
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Protein">
-          {(['all', ...PROTEIN_TYPES.filter((p) => p !== 'mixed')] as const).map((p) => (
-            <button key={p} onClick={() => setProtein(p)} aria-pressed={protein === p}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium ${protein === p ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'}`}>
-              {p !== 'all' && <ProteinDot type={p} size={8} />}
-              {p === 'all' ? 'All' : PROTEIN_LABEL[p]}
+      {/* Source chips (decision 5 December 2026) instead of the protein chips; only sources that occur in this tab */}
+      {sources.length > 0 && (
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Source">
+          {(['all', ...sources] as const).map((x) => (
+            <button key={x} onClick={() => setSource(x)} aria-pressed={source === x}
+              className={`shrink-0 rounded-full border px-3 py-1 text-sm font-medium ${source === x ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'}`}>
+              {x === 'all' ? 'All' : RECIPE_SOURCE_LABEL[x]}
             </button>
           ))}
         </div>
       )}
 
       {shown.length === 0 ? (
-        <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || protein !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
+        <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} onOpen={() => setOpen(r.id)} onDelete={() => setConfirmDelete(r)} />)}
@@ -139,17 +136,9 @@ function RecipeCard({ recipe: r, cover, onOpen, onDelete }: { recipe: Recipe; co
       {swipe.dx !== 0 && <div aria-hidden="true" className="absolute inset-0 flex items-center justify-end rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white">Delete</div>}
       <button onClick={onOpen} className="card relative flex w-full items-center gap-3 p-3 text-left"
         style={swipe.dx ? { transform: `translateX(${swipe.dx}px)` } : { transition: 'transform 150ms ease-out' }}>
-        {/* Cover photo (decision 22 November 2026) with the protein colour as a dot; without photo a grey tile with the dot */}
-        {cover ? (
-          <span className="relative shrink-0">
-            <FoodPhotoImg photo={cover} alt="" className="h-12 w-12 rounded-xl" />
-            {r.category === 'meal' && <span className="absolute -right-1 -bottom-1 rounded-full border-2 border-white dark:border-zinc-900"><ProteinDot type={r.protein_type} size={10} /></span>}
-          </span>
-        ) : (
-          <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800">
-            {r.category === 'meal' ? <ProteinDot type={r.protein_type} /> : null}
-          </span>
-        )}
+        {/* Cover photo (decision 22 November 2026); the protein dot is gone with the protein filter (5 December 2026) */}
+        {cover ? <FoodPhotoImg photo={cover} alt="" className="h-12 w-12 shrink-0 rounded-xl" />
+          : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-xl bg-zinc-100 dark:bg-zinc-800" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{r.name || 'Untitled'}</span>
           <span className="block text-sm text-zinc-500 dark:text-zinc-400">
@@ -232,7 +221,8 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
       <RecipePhotos userId={userId} recipeId={r.id} name={r.name} />
       <div className="-mt-1 flex flex-wrap gap-1.5">
         <Badge>{RECIPE_CATEGORY_LABEL[r.category].replace(/s$/, '')}</Badge>
-        {r.category === 'meal' && r.protein_type && <Badge><ProteinDot type={r.protein_type} size={8} />{PROTEIN_LABEL[r.protein_type]}</Badge>}
+        {r.source && <Badge>{RECIPE_SOURCE_LABEL[r.source]}{r.source_ref && !/^https?:/i.test(r.source_ref) ? ` · ${r.source_ref}` : ''}</Badge>}
+        {r.source_ref && /^https?:\/\//i.test(r.source_ref) && <a href={r.source_ref} target="_blank" rel="noreferrer" className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-accent-ink dark:bg-zinc-800">Open source ›</a>}
         {r.prep_min && <Badge>{r.prep_min} min</Badge>}
         {r.meal_prep && <Badge>Meal prep</Badge>}
       </div>
@@ -421,6 +411,13 @@ function RecipeEditor({ recipe, staples, onClose }: { recipe: Recipe; staples: F
           <label className="flex flex-col gap-1">Keeps days<input inputMode="numeric" value={r.keeps_days} onChange={(e) => setR({ ...r, keeps_days: Math.min(30, Math.max(1, Math.round(Number(e.target.value)) || 3)) })} className={field} /></label>
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={r.meal_prep} onChange={(e) => setR({ ...r, meal_prep: e.target.checked })} /> Meal prep</label>
+        <div className="grid grid-cols-[8rem_1fr] gap-2">
+          <select aria-label="Source" value={r.source ?? ''} onChange={(e) => setR({ ...r, source: (e.target.value || null) as RecipeSource | null })} className={field}>
+            <option value="">No source</option>
+            {RECIPE_SOURCES.map((x) => <option key={x} value={x}>{RECIPE_SOURCE_LABEL[x]}</option>)}
+          </select>
+          <input aria-label="Account or link" placeholder="@account or link" value={r.source_ref ?? ''} onChange={(e) => setR({ ...r, source_ref: e.target.value || null })} className={field} />
+        </div>
 
         <h3 className="mt-1 text-xs font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">Ingredients for {r.portions}</h3>
         <ul className="flex flex-col gap-2">

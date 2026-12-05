@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { isBetaSandbox } from './environment'
 
-import type { BodyPhoto, BodyWeight, CatalogExercise, Exercise, ExerciseLink, FoodEntry, FoodItem, FoodPhoto, FridgeItem, InventoryItem, InventoryMove, Recipe, Template, TemplateExercise, TemplateSet, UserSetting, Workout, WorkoutExercise, WorkoutSet } from './core/rows'
+import type { BodyMeasurement, BodyPhoto, BodyWeight, CatalogExercise, Exercise, ExerciseLink, FoodEntry, FoodItem, FoodPhoto, FridgeItem, InventoryItem, InventoryMove, Recipe, Template, TemplateExercise, TemplateSet, UserSetting, Workout, WorkoutExercise, WorkoutSet } from './core/rows'
 
 export type * from './core/rows'
 
@@ -38,6 +38,7 @@ export const SYNC_TABLES = [
   'inventory_item',
   'inventory_move',
   'food_photo',
+  'body_measurement',
 ] as const
 export type SyncTable = (typeof SYNC_TABLES)[number]
 
@@ -72,6 +73,7 @@ export const db = new Dexie(databaseName) as Dexie & {
   workout_exercise: EntityTable<WorkoutExercise, 'id'>
   workout_set: EntityTable<WorkoutSet, 'id'>
   body_weight: EntityTable<BodyWeight, 'id'>
+  body_measurement: EntityTable<BodyMeasurement, 'id'>
   user_setting: EntityTable<UserSetting, 'id'>
   body_photo: EntityTable<BodyPhoto, 'id'>
   food_item: EntityTable<FoodItem, 'id'>
@@ -133,6 +135,11 @@ db.version(5).stores({
 // Version 6: photos of recipes and products (migration 0053)
 db.version(6).stores({
   food_photo: 'id, recipe_id, food_item_id',
+})
+
+// Version 7: weekly check-in measurements (migration 0067)
+db.version(7).stores({
+  body_measurement: 'id, measured_on',
 })
 
 export async function getMeta(key: string): Promise<string | undefined> {

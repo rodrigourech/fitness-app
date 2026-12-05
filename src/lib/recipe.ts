@@ -3,7 +3,7 @@
 // scaled (never stored scaled): grams and millilitres rounded to 5, pieces and servings to 0.5. Cooked portions are
 // logged as entries on their days or put into the fridge, where they count only once eaten. Stock is taken once when
 // cooking, for all portions, never again when a fridge portion is eaten.
-import { db, type FoodCategory, type FoodEntryItem, type FridgeItem, type ProteinType, type Recipe, type RecipeCategory, type RecipeItem, type RecipeStep } from './db'
+import { db, type FoodCategory, type FoodEntryItem, type FridgeItem, type ProteinType, type Recipe, type RecipeCategory, type RecipeItem, type RecipeSource, type RecipeStep } from './db'
 import { addDaysKey, localDay, mealPrepDrafts, saveFoodEntries, slotTime, type EntryDraft, type PortionSlot } from './food'
 import { consumeItems } from './kitchen'
 import { saveRows } from './sync'
@@ -11,6 +11,8 @@ import { saveRows } from './sync'
 export const RECIPE_CATEGORIES: RecipeCategory[] = ['meal', 'dessert', 'snack']
 export const RECIPE_CATEGORY_LABEL: Record<RecipeCategory, string> = { meal: 'Meals', dessert: 'Desserts', snack: 'Snacks' }
 export const PROTEIN_TYPES: ProteinType[] = ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed']
+export const RECIPE_SOURCES: RecipeSource[] = ['instagram', 'own', 'web', 'other']
+export const RECIPE_SOURCE_LABEL: Record<RecipeSource, string> = { instagram: 'Instagram', own: 'Own', web: 'Web', other: 'Other' }
 export const PROTEIN_LABEL: Record<ProteinType, string> = { beef: 'Beef', chicken: 'Chicken', pork: 'Pork', fish: 'Fish', veggie: 'Veggie', mixed: 'Mixed' }
 /** Dot colours of the protein types (spec section 3); mixed grey */
 export const PROTEIN_COLOR: Record<ProteinType, string> = { beef: '#b4532a', chicken: '#d39a2a', pork: '#b5677a', fish: '#3a7ca5', veggie: '#5a8f4e', mixed: '#9ca3af' }
@@ -182,7 +184,7 @@ export async function putInFridge(userId: string, recipe: Recipe, portions: numb
 export function newRecipe(userId: string, category: RecipeCategory = 'meal'): Recipe {
   const ts = new Date().toISOString()
   return { id: crypto.randomUUID(), user_id: userId, created_at: ts, updated_at: ts, deleted_at: null, name: '', lang: 'de', category,
-    protein_type: category === 'meal' ? 'mixed' : null, portions: 1, prep_min: null, meal_prep: false, keeps_days: 3, notes: null, items: [], steps: [] }
+    protein_type: category === 'meal' ? 'mixed' : null, portions: 1, prep_min: null, meal_prep: false, keeps_days: 3, notes: null, items: [], steps: [], source: null, source_ref: null }
 }
 
 export async function saveRecipe(recipe: Recipe): Promise<void> {
@@ -214,13 +216,16 @@ export function recipeFromEntry(userId: string, entry: { title: string; items: F
   return r
 }
 
-/** Search and filter of the recipe list. */
-export function filterRecipes(recipes: Recipe[], category: RecipeCategory, protein: ProteinType | 'all', query: string): Recipe[] {
+/**
+ * Search and filter of the recipe list (decision 5 December 2026): the protein filter is gone; the search finds the
+ * name and the ingredients («Skyr», «Poulet»); the source chips filter by where the recipe comes from.
+ */
+export function filterRecipes(recipes: Recipe[], category: RecipeCategory, source: RecipeSource | 'all', query: string): Recipe[] {
   const q = query.trim().toLowerCase()
   return recipes
     .filter((r) => r.deleted_at === null && r.category === category)
-    .filter((r) => category !== 'meal' || protein === 'all' || r.protein_type === protein)
-    .filter((r) => !q || r.name.toLowerCase().includes(q))
+    .filter((r) => source === 'all' || (r.source ?? null) === source)
+    .filter((r) => !q || r.name.toLowerCase().includes(q) || r.items.some((i) => i.name.toLowerCase().includes(q)))
     .sort((a, b) => a.name.localeCompare(b.name, 'de'))
 }
 

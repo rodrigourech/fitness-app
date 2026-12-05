@@ -179,6 +179,7 @@ export default function Home({ user, onSignedOut, running = false, onResume }: P
         <BodyTab userId={user.id} />
       ) : tab === 'home' ? (
         <HomeTab
+          userId={user.id}
           cards={active?.map((c) => ({ id: c.id, name: c.name, lastDone: c.lastDone, exerciseCount: c.exercises.length }))}
           running={running}
           onStart={(id) => void startWorkout(id, user.id)}

@@ -45,14 +45,14 @@ const MAX_PORTIONS = 7
 
 export const INSTRUCTIONS = `Food logging for Rodrigo's fitness app. Always answer in German (Swiss spelling, ss instead of ß), formal «Sie».
 Fixed procedure, never skip a step:
-1. Ask only for what is missing, in this order: category and time, ingredients with amounts (pack, grams, pieces), portions cooked, then for unknown products the pack size or a photo of the nutrition label. Categories: breakfast, lunch, dinner, snack, dessert, drinks (beer, wine, alcohol), cheat.
+1. Ask only for what is missing, in this order: category and time, ingredients with amounts (pack, grams, pieces), portions cooked, then for unknown products the pack size or a photo of the nutrition label. Categories: breakfast, lunch, dinner, snack, dessert, drinks (beer, wine, alcohol), cheat. A single pack (cup, bottle, bar, drink) counts whole unless the user says otherwise; do not ask for its amount. A portion cooked earlier (meal prep, leftovers) is logged with cooked_earlier, so the stock is not taken twice.
    Meal prep (more than one portion cooked): ask on which day and for which meal each portion is eaten and pass them as portions [{eaten_at, category}], one per cooked portion; every portion becomes its own entry on its day. Without an answer: first portion now, the others at lunch on the following days.
 2. Call list_staples first. Use staples by id whenever the ingredient matches; the server computes their values. Estimate only ingredients that are not staples and mark them source "estimate" (or "label" when read from a photo). A new product from a label photo: add_staple first, then use it.
 3. Call preview_meal and show its text to the user unchanged.
 4. Store only after the user confirms (ja, ok, passt): call confirm_meal with the preview token. On a change request, call preview_meal again.
 Never invent values for staples, never store without a preview and a confirmation. Only kcal and protein are tracked.
 Correcting a stored meal: preview_meal with replaces_entry_id (id from get_day); confirm_meal then replaces the old entry in one step. Never delete and add separately.
-Recipes (contents in German, the app UI stays English): list_recipes and get_recipe show the saved recipes. A new or changed recipe: preview_recipe (staples by id, other ingredients with kcal and protein for the whole amount and source estimate or label; steps reference ingredients as {i1}, {i2} in the given order), show the text unchanged, confirm_recipe after «ja». The server computes the values per portion.
+Recipes (contents in German, the app UI stays English): list_recipes and get_recipe show the saved recipes. A new or changed recipe: preview_recipe (staples by id, other ingredients with kcal and protein for the whole amount and source estimate or label; steps reference ingredients as {i1}, {i2} in the given order), show the text unchanged, confirm_recipe after «ja». The server computes the values per portion. A recipe has an optional source (instagram, own, web, other) with source_ref for the account (@name) or link; set it when known, never write the source into the name.
 Eating a recipe: log_recipe with recipe_id, portions_eaten (default 1) and optionally scale (e.g. 1.2 for 20 % more of everything), category and eaten_at; show the preview unchanged, confirm_meal after «ja». Cooking several portions: log_recipe with portions_cooked and one schedule element per portion (day and meal, or «fridge» when not planned yet). Fridge portions count only when eaten: list_fridge, then eat_from_fridge (preview, confirm_meal). delete_recipe, delete_staple and discard_fridge_item only after the user confirmed in the chat.
 Stock (kitchen): for a purchase (receipt, product photo or text) map the products to staples (new products: add_staple first), ignore non-food, then preview_stock_add, show the preview and confirm_stock_add after «ja». Saving a meal takes the staples off the stock automatically (oldest first) and reports what is left; cooking a recipe takes them once for all portions. adjust_stock corrects an amount or marks an item used up or discarded (after confirmation).
 ${TRAINING_INSTRUCTIONS}
@@ -236,6 +236,11 @@ export interface PreviewPayload {
 
 /** Values of one ingredient; staples from the stored values, others from the given estimate. Throws a message for Claude. */
 export function itemValues(input: ItemInput, list: Staple[]): PreviewItem {
+  // A staple without an amount counts as one whole pack or one piece (fix 5 December 2026: single packs whole by default)
+  if (!(Number(input.quantity) > 0) && input.staple_id) {
+    const s0 = list.find((x) => x.id === input.staple_id)
+    if (s0 && (s0.basis !== '100g' || s0.package_g)) input = { ...input, quantity: 1, unit: s0.basis === '100g' ? 'pack' : s0.basis === 'serving' ? 'serving' : 'piece' }
+  }
   const q = Number(input.quantity)
   if (!(q > 0)) throw new Error(`Quantity missing for ${input.name ?? input.staple_id}.`)
   if (input.staple_id) {
@@ -350,11 +355,22 @@ interface RecipeRow {
   notes: string | null
   items: RecipeItemRow[]
   steps: { text: string; timer_s: number | null; items: string[] }[]
+  /** Source of the recipe (decision 5 December 2026, migration 0067) */
+  source: RecipeSource | null
+  source_ref: string | null
+}
+
+type RecipeSource = 'instagram' | 'own' | 'web' | 'other'
+const RECIPE_SOURCES: RecipeSource[] = ['instagram', 'own', 'web', 'other']
+const SOURCE_RECIPE_DE: Record<RecipeSource, string> = { instagram: 'Instagram', own: 'eigenes Rezept', web: 'Webseite', other: 'andere' }
+
+function sourceText(r: Pick<RecipeRow, 'source' | 'source_ref'>): string {
+  return r.source ? `${SOURCE_RECIPE_DE[r.source]}${r.source_ref ? ` (${r.source_ref})` : ''}` : ''
 }
 
 const RECIPE_CATEGORY_DE = { meal: 'Hauptgericht', dessert: 'Dessert', snack: 'Snack' }
 const PROTEIN_DE: Record<string, string> = { beef: 'Rind', chicken: 'Poulet', pork: 'Schwein', fish: 'Fisch', veggie: 'Vegetarisch', mixed: 'Gemischt' }
-const RECIPE_COLUMNS = 'id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps'
+const RECIPE_COLUMNS = 'id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, source, source_ref'
 
 function json<T>(v: unknown): T {
   return (typeof v === 'string' ? JSON.parse(v) : v) as T
@@ -363,7 +379,8 @@ function json<T>(v: unknown): T {
 function recipeRow(r: Record<string, unknown>): RecipeRow {
   return { id: String(r.id), name: String(r.name), category: r.category as RecipeRow['category'], protein_type: (r.protein_type as string) ?? null, portions: Number(r.portions),
     prep_min: r.prep_min === null || r.prep_min === undefined ? null : Number(r.prep_min), meal_prep: Boolean(r.meal_prep), keeps_days: Number(r.keeps_days ?? 3),
-    notes: (r.notes as string) ?? null, items: json<RecipeItemRow[]>(r.items) ?? [], steps: json<RecipeRow['steps']>(r.steps) ?? [] }
+    notes: (r.notes as string) ?? null, items: json<RecipeItemRow[]>(r.items) ?? [], steps: json<RecipeRow['steps']>(r.steps) ?? [],
+    source: RECIPE_SOURCES.includes(r.source as RecipeSource) ? (r.source as RecipeSource) : null, source_ref: (r.source_ref as string) ?? null }
 }
 
 async function recipeById(sql: Sql, user: string, id: string): Promise<RecipeRow | null> {
@@ -388,7 +405,7 @@ export function scaledAmount(i: Pick<RecipeItemRow, 'qty' | 'unit' | 'to_taste'>
 
 function recipeLine(r: RecipeRow): string {
   const p = perPortion(r)
-  return `${r.id} · ${r.name} · ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.meal_prep ? ' (Meal prep)' : ''} · pro Portion ${num(p.kcal)} kcal · ${Math.round(p.protein)} g Protein`
+  return `${r.id} · ${r.name} · ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.meal_prep ? ' (Meal prep)' : ''} · pro Portion ${num(p.kcal)} kcal · ${Math.round(p.protein)} g Protein${r.source ? ` · Quelle ${sourceText(r)}` : ''}`
 }
 
 export function recipeText(r: RecipeRow): string {
@@ -409,6 +426,7 @@ export function recipePreviewText(r: RecipeRow, isNew: boolean): string {
   const lines = [
     `Rezept      ${r.name}${isNew ? '' : ' (Änderung)'}`,
     `Art         ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.prep_min ? ` · ${r.prep_min} min` : ''}`,
+    ...(r.source ? [`Quelle      ${sourceText(r)}`] : []),
     `${pad('Zutat', 28)}${pad('Menge', 20)}${lpad('kcal', 6)}${lpad('Protein', 9)}  Quelle`,
     ...r.items.map((i) => `${pad(i.name, 28)}${pad(`${i.hint && !i.to_taste ? `${i.hint.n} ${i.hint.label} · ` : ''}${scaledAmount(i, 1)}`, 20)}${lpad(i.to_taste ? '' : num(Number(i.kcal)), 6)}${lpad(i.to_taste ? '' : `${round1(Number(i.protein_g))} g`, 9)}  ${i.to_taste ? '' : SOURCE_DE[i.source]}`),
     `Total             ${num(total.kcal)} kcal · ${Math.round(total.protein)} g Protein`,
@@ -508,8 +526,11 @@ export function buildRecipe(args: Args, list: Staple[]): Omit<RecipeRow, 'id'> {
       text: String(x.text), timer_s: Number(x.timer_s) > 0 ? Math.round(Number(x.timer_s)) : null, items: [...String(x.text).matchAll(/\{(i\d+)\}/g)].map((m) => m[1]!) }))
   for (const st of steps) for (const ref of st.items) if (!items.some((i) => i.id === ref)) throw new Error(`Step «${st.text.slice(0, 40)}» refers to {${ref}}, but there are only ${items.length} ingredients.`)
   const protein = category === 'meal' ? (['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'].includes(String(args.protein_type)) ? String(args.protein_type) : 'mixed') : null
+  if (args.source !== undefined && args.source !== null && !RECIPE_SOURCES.includes(args.source as RecipeSource)) throw new Error('source must be instagram, own, web or other.')
+  const ref = typeof args.source_ref === 'string' && args.source_ref.trim() ? args.source_ref.trim().slice(0, 300) : null
   return { name: nameArg, category, protein_type: protein, portions, prep_min: Number(args.prep_min) > 0 ? Math.round(Number(args.prep_min)) : null, meal_prep: Boolean(args.meal_prep ?? portions > 1),
-    keeps_days: Number(args.keeps_days) > 0 ? Math.min(30, Math.round(Number(args.keeps_days))) : 3, notes: typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : null, items, steps }
+    keeps_days: Number(args.keeps_days) > 0 ? Math.min(30, Math.round(Number(args.keeps_days))) : 3, notes: typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : null, items, steps,
+    source: (args.source as RecipeSource | null | undefined) ?? null, source_ref: args.source === null ? null : ref }
 }
 
 export interface RecipePayload {
@@ -529,20 +550,41 @@ export function stockNeed(amount: string): { qty: number; unit: 'g' | 'ml' | 'pi
   return qty > 0 ? { qty, unit: u === 'g' ? 'g' : u === 'ml' ? 'ml' : 'piece' } : null
 }
 
+/**
+ * Amount of a need in the unit of a stock item (fix 5 December 2026): grams and millilitres count 1:1 (drinks were booked
+ * in ml and eaten in g, or the other way round); grams and pieces convert with the piece or package size of the staple
+ * (a cup of skyr bought as 4 pieces and eaten as 170 g). null when it cannot be converted.
+ */
+export function stockQty(need: { qty: number; unit: 'g' | 'ml' | 'piece' }, stockUnit: string, s?: Pick<Staple, 'piece_g' | 'package_g'>): number | null {
+  if (need.unit === stockUnit) return need.qty
+  const mass = (u: string) => u === 'g' || u === 'ml'
+  if (mass(need.unit) && mass(stockUnit)) return need.qty
+  const size = s?.piece_g ?? s?.package_g ?? null
+  if (!size) return null
+  if (mass(need.unit) && stockUnit === 'piece') return round1(need.qty / size)
+  if (need.unit === 'piece' && mass(stockUnit)) return round1(need.qty * size)
+  return null
+}
+
 /** Takes the staples of the items off the stock, oldest first, never below zero; returns «… übrig» lines. */
 async function takeStock(sql: Sql, user: string, items: PreviewItem[], reason: 'meal' | 'recipe', now: Date, entryId: string | null = null): Promise<string[]> {
   const ts = now.toISOString()
   const notes: string[] = []
+  const list = items.some((i) => i.food_item_id) ? await staples(sql, user) : []
   for (const it of items) {
     if (!it.food_item_id) continue
     const need = stockNeed(it.amount)
     await sql('update public.inventory_item set last_used_at = $3, updated_at = $3 where user_id = $1 and food_item_id = $2 and deleted_at is null and not tracked', [user, it.food_item_id, ts])
     if (!need) continue
-    const rows = await sql(
-      'select id, name, qty_left from public.inventory_item where user_id = $1 and food_item_id = $2 and unit = $3 and tracked and deleted_at is null and qty_left > 0 order by best_before nulls last, created_at',
-      [user, it.food_item_id, need.unit])
+    const all = await sql(
+      'select id, name, qty_left, unit from public.inventory_item where user_id = $1 and food_item_id = $2 and tracked and deleted_at is null and qty_left > 0 order by best_before nulls last, created_at',
+      [user, it.food_item_id])
+    // Same unit first; otherwise the first unit the need converts to
+    const st = list.find((x) => x.id === it.food_item_id)
+    const unit = all.some((r) => r.unit === need.unit) ? need.unit : (all.map((r) => String(r.unit)).find((u) => stockQty(need, u, st) !== null) ?? null)
+    const rows = unit ? all.filter((r) => r.unit === unit) : []
     if (!rows.length) continue
-    let rest = need.qty
+    let rest = stockQty(need, unit!, st)!
     let left = 0
     for (const r of rows) {
       const have = Number(r.qty_left)
@@ -554,9 +596,26 @@ async function takeStock(sql: Sql, user: string, items: PreviewItem[], reason: '
       rest -= take
       left += have - take
     }
-    notes.push(`${String(rows[0]!.name)}: ${round1(left)} ${need.unit === 'piece' ? 'Stück' : need.unit} übrig`)
+    notes.push(`${String(rows[0]!.name)}: ${round1(left)} ${unit === 'piece' ? 'Stück' : unit} übrig`)
   }
   return notes
+}
+
+/**
+ * Hint for ingredients without a staple whose name matches a stock item (fix 5 December 2026): nothing can be taken
+ * off without the link, so the preview says so and Claude can link the staple.
+ */
+async function unlinkedStock(sql: Sql, user: string, items: PreviewItem[]): Promise<string[]> {
+  const loose = items.filter((i) => !i.food_item_id)
+  if (!loose.length) return []
+  const stock = await sql('select name from public.inventory_item where user_id = $1 and deleted_at is null and (qty_left is null or qty_left > 0)', [user])
+  const words = (t: string) => t.toLowerCase().split(/[^a-zäöüéèà]+/).filter((w) => w.length >= 4)
+  const out: string[] = []
+  for (const i of loose) {
+    const hit = stock.find((r) => words(i.name).some((w) => String(r.name).toLowerCase().includes(w)))
+    if (hit) out.push(`Hinweis: «${i.name}» ist im Vorrat («${String(hit.name)}»), aber nicht als Standardlebensmittel verknüpft; es wird nichts abgezogen. Mit staple_id eintragen, damit der Vorrat stimmt.`)
+  }
+  return out
 }
 
 /** Gives back what an entry took from the stock (its meal and recipe moves), for a replaced entry. */
@@ -631,13 +690,13 @@ const itemSchema = {
   properties: {
     staple_id: { type: 'string', description: 'Id from list_staples; omit for ingredients that are not staples' },
     name: { type: 'string', description: 'Name, required when there is no staple_id' },
-    quantity: { type: 'number' },
+    quantity: { type: 'number', description: 'Omit for a staple eaten as one whole pack or piece (single packs count whole by default)' },
     unit: { type: 'string', enum: ['g', 'ml', 'piece', 'serving', 'pack'] },
     kcal: { type: 'number', description: 'Only without staple_id: kcal of the whole amount' },
     protein_g: { type: 'number', description: 'Only without staple_id: protein of the whole amount' },
     source: { type: 'string', enum: ['estimate', 'label'] },
   },
-  required: ['quantity', 'unit'],
+  required: [],
 }
 
 export const TOOLS = [
@@ -670,6 +729,7 @@ export const TOOLS = [
         title: { type: 'string' },
         items: { type: 'array', items: itemSchema },
         replaces_entry_id: { type: 'string', description: 'Correction: id of the stored entry (get_day) that this meal replaces; «Heute danach» is computed without it' },
+        cooked_earlier: { type: 'boolean', description: 'True for a portion cooked earlier (meal prep, leftovers): its ingredients were taken off the stock when cooking, so nothing is taken again. A title starting with «Meal Prep» counts the same.' },
         portions_cooked: { type: 'number', description: 'Only without portions: cooked portions, eaten now = portions_eaten' },
         portions_eaten: { type: 'number' },
         portions: {
@@ -685,8 +745,8 @@ export const TOOLS = [
   { name: 'get_day', description: 'Entries and totals of a day (default today, Zurich time).', inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD' } } } },
   { name: 'delete_entry', description: 'Moves an entry to the trash.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
-    name: 'list_recipes', description: 'Saved recipes with values per portion. Filter by category (meal, dessert, snack) and protein_type.',
-    inputSchema: { type: 'object', properties: { category: { type: 'string', enum: ['meal', 'dessert', 'snack'] }, protein_type: { type: 'string', enum: ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'] } } },
+    name: 'list_recipes', description: 'Saved recipes with values per portion and source. Filter by category (meal, dessert, snack), protein_type and source.',
+    inputSchema: { type: 'object', properties: { category: { type: 'string', enum: ['meal', 'dessert', 'snack'] }, protein_type: { type: 'string', enum: ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'] }, source: { type: 'string', enum: ['instagram', 'own', 'web', 'other'] } } },
   },
   { name: 'get_recipe', description: 'A recipe with ingredients, amounts and steps (German).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
@@ -698,6 +758,8 @@ export const TOOLS = [
         id: { type: 'string', description: 'Only to change a saved recipe' }, name: { type: 'string' }, category: { type: 'string', enum: ['meal', 'dessert', 'snack'] },
         protein_type: { type: 'string', enum: ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'], description: 'Required for meal' },
         portions: { type: 'number' }, prep_min: { type: 'number' }, meal_prep: { type: 'boolean' }, keeps_days: { type: 'number', description: 'Days in the fridge, default 3' }, notes: { type: 'string' },
+        source: { type: ['string', 'null'], enum: ['instagram', 'own', 'web', 'other', null], description: 'Where the recipe comes from; omitted on a change keeps the stored source' },
+        source_ref: { type: ['string', 'null'], description: 'Account (@name) or link of the source' },
         items: { type: 'array', items: { ...itemSchema, properties: { ...itemSchema.properties, unit_hint: { type: 'string', description: 'Grey count before the weight, e.g. «2 EL», «1 Becher», «3 Scheiben»' }, to_taste: { type: 'boolean' } }, required: [] } },
         steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, timer_s: { type: 'number' } }, required: ['text'] } },
       },
@@ -751,8 +813,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { location: { type: 'string', enum: ['fridge', 'freezer', 'shelf'] }, expiring: { type: 'boolean', description: 'Only items due within 2 days or expired' } } },
   },
   {
-    name: 'adjust_stock', description: 'Corrects the amount left (correction) or removes an item (used_up, discard; only after the user confirmed).',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string', enum: ['correction', 'used_up', 'discard'] }, qty_left: { type: 'number' } }, required: ['id', 'action'] },
+    name: 'adjust_stock', description: 'Corrects the amount left (correction), moves an item (move with location) or removes it (used_up, discard; only after the user confirmed).',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string', enum: ['correction', 'move', 'used_up', 'discard'] }, qty_left: { type: 'number' }, location: { type: 'string', enum: ['fridge', 'freezer', 'shelf'] } }, required: ['id', 'action'] },
   },
 ]
 
@@ -805,8 +867,12 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
         p.replaces = replaces
         if (zurichDay(new Date(String(old[0]!.eaten_at))) === day) before = { ...before, kcal: before.kcal - Number(old[0]!.kcal), protein: before.protein - Number(old[0]!.protein_g) }
       }
+      // Food cooked earlier (meal prep, leftovers) was taken off the stock when cooking (fix 5 December 2026)
+      const cookedEarlier = args.cooked_earlier === true || /^\s*(meal[\s-]?prep|reste|leftover)/i.test(String(args.title ?? ''))
+      if (cookedEarlier) p.stock = 'none'
+      const hints = cookedEarlier ? ['Vorrat: nichts abgezogen, das wurde beim Kochen schon abgezogen.'] : await unlinkedStock(sql, user, p.items)
       const token = await signPreview(key, p)
-      return { text: `${previewText(p, before)}\n\npreview_token: ${token}`, data: { preview_token: token, kcal: p.kcal, protein_g: p.protein } }
+      return { text: `${previewText(p, before)}${hints.length ? `\n${hints.join('\n')}` : ''}\n\npreview_token: ${token}`, data: { preview_token: token, kcal: p.kcal, protein_g: p.protein } }
     }
     case 'confirm_meal': {
       const p = await verifyPreview(key, String(args.preview_token ?? ''))
@@ -875,7 +941,7 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
     }
     case 'list_recipes': {
       const rows = (await sql(`select ${RECIPE_COLUMNS} from public.recipe where user_id = $1 and deleted_at is null order by name`, [user])).map(recipeRow)
-        .filter((r) => (!args.category || r.category === args.category) && (!args.protein_type || r.protein_type === args.protein_type))
+        .filter((r) => (!args.category || r.category === args.category) && (!args.protein_type || r.protein_type === args.protein_type) && (!args.source || r.source === args.source))
       return { text: rows.map(recipeLine).join('\n') || 'Keine Rezepte.', data: rows.map((r) => ({ id: r.id, name: r.name })) }
     }
     case 'get_recipe': {
@@ -891,6 +957,8 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
         if (!old) throw new Error('Recipe not found; call list_recipes.')
         id = old.id
         isNew = false
+        // A change without source keeps the stored source
+        if (args.source === undefined) { recipe.source = old.source; if (args.source_ref === undefined) recipe.source_ref = old.source_ref }
       }
       const payload: RecipePayload = { createdAt: now.getTime(), kind: 'recipe', id, isNew, recipe }
       const token = await signToken(key, payload)
@@ -901,13 +969,13 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
       if (!p || p.kind !== 'recipe') throw new Error('Invalid or expired preview; call preview_recipe again.')
       const r = p.recipe
       const ts = now.toISOString()
-      const values = [r.name, r.category, r.protein_type, r.portions, r.prep_min, r.meal_prep, r.keeps_days, r.notes, JSON.stringify(r.items), JSON.stringify(r.steps), ts]
+      const values = [r.name, r.category, r.protein_type, r.portions, r.prep_min, r.meal_prep, r.keeps_days, r.notes, JSON.stringify(r.items), JSON.stringify(r.steps), ts, r.source ?? null, r.source_ref ?? null]
       if (p.isNew) {
         // The id is fixed in the preview, so a preview confirmed twice is stored once
-        const rows = await sql('insert into public.recipe (id, user_id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$13) on conflict (id) do nothing returning id', [p.id, user, ...values])
+        const rows = await sql('insert into public.recipe (id, user_id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, created_at, updated_at, source, source_ref) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$13,$14,$15) on conflict (id) do nothing returning id', [p.id, user, ...values])
         if (!rows.length) return { text: 'Bereits gespeichert.' }
       } else {
-        const rows = await sql('update public.recipe set name = $3, category = $4, protein_type = $5, portions = $6, prep_min = $7, meal_prep = $8, keeps_days = $9, notes = $10, items = $11::jsonb, steps = $12::jsonb, updated_at = $13 where id = $1 and user_id = $2 and deleted_at is null returning id', [p.id, user, ...values])
+        const rows = await sql('update public.recipe set name = $3, category = $4, protein_type = $5, portions = $6, prep_min = $7, meal_prep = $8, keeps_days = $9, notes = $10, items = $11::jsonb, steps = $12::jsonb, updated_at = $13, source = $14, source_ref = $15 where id = $1 and user_id = $2 and deleted_at is null returning id', [p.id, user, ...values])
         if (!rows.length) throw new Error('Recipe not found.')
       }
       const pp = perPortion({ id: p.id, ...r })
@@ -997,7 +1065,12 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
         if (left !== have) await sql('insert into public.inventory_move (id, user_id, item_id, delta, reason, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)', [crypto.randomUUID(), user, id, round1(left - have), 'correction', ts])
         return { text: `${r.name}: ${round1(left)} übrig.` }
       }
-      if (args.action !== 'used_up' && args.action !== 'discard') throw new Error('action must be correction, used_up or discard.')
+      if (args.action === 'move') {
+        if (!['fridge', 'freezer', 'shelf'].includes(String(args.location))) throw new Error('location must be fridge, freezer or shelf.')
+        await sql('update public.inventory_item set location = $2, updated_at = $3 where id = $1', [id, args.location, ts])
+        return { text: `${r.name}: jetzt ${({ fridge: 'im Kühlschrank', freezer: 'im Tiefkühler', shelf: 'im Regal' } as Record<string, string>)[String(args.location)]}.` }
+      }
+      if (args.action !== 'used_up' && args.action !== 'discard') throw new Error('action must be correction, move, used_up or discard.')
       await sql('update public.inventory_item set qty_left = case when tracked then 0 else null end, deleted_at = $2, last_used_at = $2, updated_at = $2 where id = $1', [id, ts])
       if (r.tracked && have > 0) await sql('insert into public.inventory_move (id, user_id, item_id, delta, reason, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)', [crypto.randomUUID(), user, id, -have, args.action, ts])
       return { text: `${r.name}: ${args.action === 'used_up' ? 'aufgebraucht' : 'entsorgt'}.` }
