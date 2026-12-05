@@ -36,6 +36,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Manrope for the recipe pages (decision 5 December 2026) is bundled and must work offline too
+        globPatterns: ['**/*.{js,css,html,woff2}'],
         // The beta build lives under <base>beta/ with its own service worker; never answer it with this app
         navigateFallbackDenylist: beta ? [] : [/\/beta\//],
       },

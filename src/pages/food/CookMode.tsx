@@ -97,7 +97,7 @@ export default function CookMode({ recipe: r, portions, photo, onClose, onDone }
   const used = step ? stepItems(step, r.items) : []
 
   return (
-    <div role="dialog" aria-label={`Cooking ${r.name}`} className="fixed inset-0 z-40 flex flex-col bg-white pt-[env(safe-area-inset-top)] pb-[max(env(safe-area-inset-bottom),0.75rem)] dark:bg-zinc-950">
+    <div role="dialog" aria-label={`Cooking ${r.name}`} className="font-recipe fixed inset-0 z-40 flex flex-col bg-white pt-[env(safe-area-inset-top)] pb-[max(env(safe-area-inset-bottom),0.75rem)] dark:bg-zinc-950">
       <header className="grid grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 px-4 py-3 text-sm">
         <button onClick={onClose} aria-label="Close cooking mode" className="text-left font-semibold text-accent-ink">Close</button>
         <b className="truncate text-center">{r.name}</b>

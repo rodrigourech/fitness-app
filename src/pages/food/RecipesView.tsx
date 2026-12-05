@@ -99,7 +99,7 @@ export default function RecipesView({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="font-recipe flex flex-col gap-3">
       <div role="tablist" aria-label="Recipe category" className="flex gap-4 border-b border-zinc-200 dark:border-zinc-800">
         {RECIPE_CATEGORIES.map((c) => {
           const n = live.filter((r) => r.category === c).length
@@ -134,7 +134,7 @@ export default function RecipesView({ userId }: { userId: string }) {
       {shown.length === 0 ? (
         <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
       ) : (
-        <ul className="card divide-y divide-zinc-100 overflow-hidden lg:grid lg:grid-cols-2 lg:divide-y-0 dark:divide-zinc-800">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} sort={sort} onOpen={() => setOpen(r.id)} />)}
         </ul>
       )}
@@ -156,58 +156,49 @@ export default function RecipesView({ userId }: { userId: string }) {
   )
 }
 
-function initials(name: string): string {
-  return name.split(/[\s-]+/).filter((w) => /^[A-Za-zÄÖÜäöü]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
+/** Soft tone per kind for recipes without a photo (variant C): sand for meals, rose for desserts, sage for snacks. */
+const TONE: Record<RecipeCategory, string> = {
+  meal: 'bg-[#f4ece3] text-[#c9b8a4] dark:bg-[#2e2924] dark:text-[#7d6c5a]',
+  dessert: 'bg-[#f3e6e8] text-[#cfa9b0] dark:bg-[#30252a] dark:text-[#8a6670]',
+  snack: 'bg-[#e6efe8] text-[#a3bfa9] dark:bg-[#232b25] dark:text-[#62806a]',
 }
 
-/** Soft tints for recipes without a photo, chosen by name so a recipe keeps its colour. */
-const TINTS = [
-  'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-  'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
-  'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-  'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
-  'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
-  'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
-]
-function tint(name: string): string {
-  let h = 0
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return TINTS[h % TINTS.length]!
+/** Plate with knife and fork, a plain symbol for recipes without a photo. */
+function PlateIcon() {
+  return (
+    <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="24" cy="24" r="15" strokeWidth="1.6" /><circle cx="24" cy="24" r="9.5" strokeWidth="1.2" />
+      <path d="M5 9v10a3 3 0 0 0 3 3v17M8 9v9M11 9v10a3 3 0 0 1-3 3M41 9c-3 2-4 6-4 11h4v19" strokeWidth="1.6" />
+    </svg>
+  )
 }
 
 /** Source label; Instagram in the colours of its app (wish Rodrigo 5 December 2026). */
 export function SourceTag({ source, small = false }: { source: RecipeSource; small?: boolean }) {
-  const size = small ? 'px-1.5 py-px text-[10.5px]' : 'px-2 py-0.5 text-xs'
+  const size = small ? 'px-2 py-0.5 text-[10.5px]' : 'px-2 py-0.5 text-xs'
   if (source === 'instagram')
     return <span className={`${size} rounded-full bg-[linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888)] font-semibold text-white`}>Instagram</span>
   return <span className={`${size} rounded-full bg-zinc-100 font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300`}>{RECIPE_SOURCE_LABEL[source]}</span>
 }
 
 /**
- * List row (decision Rodrigo 5 December 2026, like the list view of Paprika or Mela): small cover or a soft tile with
- * the initials, name in up to two lines, kcal and protein per portion, meal prep and source as small labels. The big
- * photo is in the detail.
+ * Grid card (variant C, decision Rodrigo 5 December 2026): white card, square photo or a soft tone per kind with a
+ * plate symbol, meal prep and source as small labels on the photo, name in up to two lines, kcal and protein.
  */
 function RecipeCard({ recipe: r, cover, sort, onOpen }: { recipe: Recipe; cover?: FoodPhoto; sort: RecipeSort; onOpen: () => void }) {
   const p = perPortion(r)
   return (
     <li>
-      <button onClick={onOpen} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
-        {cover ? <FoodPhotoImg photo={cover} alt="" className="h-14 w-14 shrink-0 rounded-xl" />
-          : <span aria-hidden="true" className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-base font-semibold ${tint(r.name)}`}>{initials(r.name)}</span>}
-        <span className="min-w-0 flex-1">
-          <span className="line-clamp-2 text-[15px] leading-snug font-semibold">{r.name || 'Untitled'}</span>
-          <span className="mt-0.5 block text-[13px] text-zinc-500 tabular-nums dark:text-zinc-400">
-            <b className="font-semibold text-zinc-900 dark:text-zinc-100">{num(p.kcal)}</b> kcal · <b className="font-semibold text-zinc-900 dark:text-zinc-100">{Math.round(p.protein)} g</b> protein{sort === 'protein' ? ` · ${proteinPer100(r)} g/100 kcal` : ''}
-          </span>
-          {(r.meal_prep || r.source) && (
-            <span className="mt-1 flex gap-1.5">
-              {r.source && <SourceTag source={r.source} small />}
-              {r.meal_prep && <span className="rounded-full bg-zinc-100 px-1.5 py-px text-[10.5px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Meal prep · {r.portions}</span>}
-            </span>
-          )}
+      <button onClick={onOpen} className="flex h-full w-full flex-col rounded-[18px] bg-white p-1.5 pb-2.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_14px_rgb(0_0_0/0.04)] dark:bg-zinc-900">
+        <span className={`relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-[13px] ${cover ? 'bg-zinc-100 dark:bg-zinc-800' : TONE[r.category]}`}>
+          {cover ? <FoodPhotoImg photo={cover} alt="" className="h-full w-full" /> : <PlateIcon />}
+          {r.meal_prep && <span className="absolute top-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[10.5px] font-semibold text-zinc-700">Meal prep · {r.portions}</span>}
+          {r.source && <span className="absolute bottom-2 left-2"><SourceTag source={r.source} small /></span>}
         </span>
-        <span aria-hidden="true" className="shrink-0 text-zinc-300 dark:text-zinc-600">›</span>
+        <span className="mt-2 line-clamp-2 px-1 text-sm leading-tight font-bold tracking-[-0.2px]">{r.name || 'Untitled'}</span>
+        <span className="mt-1 px-1 text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+          {num(p.kcal)} kcal · {Math.round(p.protein)} g{sort === 'protein' ? ` · ${proteinPer100(r)} g/100 kcal` : ''}
+        </span>
       </button>
     </li>
   )
@@ -314,7 +305,7 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
         <>
           <div className="mt-5 flex items-baseline justify-between">
             <h3 className={h3}>Steps</h3>
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.steps.length} steps · {portions} {portions === 1 ? 'portion' : 'portions'}</span>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.steps.length} {r.steps.length === 1 ? 'step' : 'steps'} · {portions} {portions === 1 ? 'portion' : 'portions'}</span>
           </div>
           <ol className="mt-1">
             {r.steps.map((s, n) => {

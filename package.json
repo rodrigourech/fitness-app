@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.0",
     "aws4fetch": "^1.0.20",
     "body-muscles": "^1.0.0",
     "dexie": "^4.4.6",
