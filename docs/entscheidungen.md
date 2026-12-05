@@ -383,3 +383,12 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Warm-up, Top Set, Alternative, Ort und Gewichtsschritt gehören zur Übung; preview_template darf sie ändern, die Vorschau sagt, dass sie überall gelten (Entscheid Rodrigo, 27. November 2026)
 - Eine Änderung in der App nach der Vorschau macht die Vorschau ungültig; Claude holt dann eine neue
 
+## **5. Dezember 2026 (Rezeptseite und Weekly Check-in)**
+
+- Rezepte ohne Proteinfilter und ohne Proteinpunkt; protein_type bleibt im Datenmodell und im Connector (Auftrag Rodrigo)
+- Neues optionales Feld Quelle (instagram, own, web, other) mit Konto oder Link in source_ref; die acht Rezepte mit «(Instagram)» im Namen erhalten die Quelle, der Zusatz fällt weg
+- Vorrat: Einzelpackungen zählen ohne Mengenangabe ganz; Meal Prep und Reste ziehen beim Essen nichts mehr ab, weil der Vorrat schon beim Kochen abgezogen wurde; g, ml und Stück werden über die Packungs- und Stückgrösse umgerechnet
+- Weekly Check-in am Montag: Gewicht aus body_weight, Taille am Nabel (0.5 cm) und Körperfett der Beurer-Waage (nur Trend) in der eigenen Tabelle body_measurement, eine Zeile pro Tag; Fotos am ersten Montag im Monat; «Remind me tomorrow» bis die Woche gespeichert ist, über die Geräte synchronisiert
+- Check-in und Rezeptseite in einem Deploy (Antwort Rodrigo «Ja, zusammen»)
+- Rezeptseite in zwei Releases: zuerst Quelle und Vorrat, danach das neue Layout nach Mockup-Freigabe
+

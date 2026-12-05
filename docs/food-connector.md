@@ -1,6 +1,6 @@
 # **Food-Connector**
 
-Stand 29. November 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»). Seit Migration 0065 (Version 1.5.0) darf er Vorlagen und Übungen ändern, immer mit Vorschau und Bestätigung; Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt (Abschnitt «Plan ändern»).
+Stand 5. Dezember 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»). Seit Migration 0065 (Version 1.5.0) darf er Vorlagen und Übungen ändern, immer mit Vorschau und Bestätigung; Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt (Abschnitt «Plan ändern»).
 
 ## **Ablauf in Claude**
 
@@ -140,4 +140,14 @@ Regeln
 Rechte (Migration 0065): food_connector hat auf template, template_exercise, template_set, exercise und exercise_link SELECT, INSERT und UPDATE, nur für Zeilen des Owners, kein DELETE und kein TRUNCATE. Die Lese-Policy dieser fünf Tabellen filtert deleted_at nicht mehr, weil Postgres bei einem UPDATE auch die neue Zeile gegen die Lese-Policy prüft; der Connector filtert gelöschte Zeilen selbst. workout, workout_exercise, workout_set, body_weight und user_setting bleiben reine Leserechte. Der Sync-Guard hält user_id fest. Lokal geprüft als food_connector: Schreiben in workout, body_weight, workout_set, user_setting und jedes delete werden mit «permission denied» abgelehnt, ein Insert für einen fremden Benutzer an der Policy.
 
 Ablauf beim Ausrollen: Migration 0065 auf production (29. November 2026 durch Claude, geprüft), danach `git pull` und `neon deploy` im App-Ordner; erscheinen die Werkzeuge in claude.ai nicht, den Connector einmal trennen und neu verbinden.
+
+## **Quelle, Vorrat und Messwerte (5. Dezember 2026, Version 1.6.0)**
+
+Auftrag Rodrigo vom 5. Dezember 2026 (Projekt-Doc claude/auftrag-rezepte.md) und Weekly Check-in. Migration 0067.
+
+- Rezepte: `preview_recipe`, `confirm_recipe`, `get_recipe` und `list_recipes` kennen `source` (instagram, own, web, other) und `source_ref` (Konto oder Link); `list_recipes` filtert nach Quelle. Ohne Angabe behält eine Änderung die bisherige Quelle
+- Vorrat: Mengen werden in die Einheit des Vorratsartikels umgerechnet (g und ml 1:1, Stück über piece_g oder package_g); ein Standardlebensmittel ohne Menge zählt als eine Packung bzw. ein Stück. `preview_meal` mit `cooked_earlier` (oder Titel Meal Prep, Reste, leftover) zieht nichts ab. Geschätzte Zutaten, die einem Vorratsartikel gleichen, bekommen einen Hinweis in der Vorschau. `adjust_stock` mit action `move` ändert den Lagerort
+- Neues Lese-Werkzeug `body_measurements` (Taille, Körperfett, Zeitraum wie body_weight); food_connector hat auf body_measurement nur SELECT
+
+Ablauf beim Ausrollen: Migration 0067 auf production (5. Dezember 2026 durch Claude, geprüft), danach `git pull` und `neon deploy` im App-Ordner; die neuen Werkzeuge erscheinen in neuen Chats.
 

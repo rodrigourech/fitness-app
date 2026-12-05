@@ -132,6 +132,8 @@ Owner der Daten über `select user_id from private.app_owner`.
 
 ## **7. Offene Punkte für das nächste Release**
 
+Umgesetzt am 5. Dezember: Release 1 «Auftrag Rezeptseite» (Quelle statt Proteinfilter, Vorratsfehler) und Weekly Check-in (Tabelle body_measurement, Migration 0067). Offen als Release 2: Rezeptliste mit grossen Fotos im Raster, Detail mit nummerierten Schritten, klaren Mengen und Nährwerten pro Portion, Kochmodus mit einem Schritt pro Bildschirm und seinen Zutaten; zuerst Mockups, Bau erst nach Freigabe. Linie Taille zu Körpergrösse braucht die Körpergrösse (nicht gespeichert).
+
 Umgesetzt am 23. November: Food-Connector 1.4.0 liest Training, Vorlagen, Übungen, Körpergewicht und Ziele (nur lesen, Migration 0062, docs/food-connector.md Abschnitt «Training lesen»). Reine Rechenlogik liegt in src/lib/core/ und wird von App und Connector geteilt; neue Rechenfunktionen, die der Connector braucht, dort ohne Dexie-Import und mit Endung .ts in relativen Importen anlegen (sonst scheitert tsconfig.functions.json).
 
 Umgesetzt am 22. Oktober: Markdown-Export für KI-Chats (Detailblatt in History «Copy as Markdown» und «Share»; History «Export for AI» mit 7 days · 30 days · All time; src/lib/markdown.ts). Details in docs/entscheidungen.md. iPhone-Test von Copy und Share offen.

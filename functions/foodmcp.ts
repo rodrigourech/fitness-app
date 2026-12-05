@@ -1104,7 +1104,7 @@ async function answer(msg: RpcRequest, env: FoodEnv, sql: Sql, now: Date): Promi
       return rpc(msg.id, {
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'fitness-food', version: '1.5.0' },
+        serverInfo: { name: 'fitness-food', version: '1.6.0' },
         instructions: INSTRUCTIONS,
       })
     case 'ping':
