@@ -102,6 +102,11 @@ export function stepText(step: RecipeStep, items: RecipeItem[]): string {
   return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim()
 }
 
+/** A step text split into its sentences, shown as a numbered list when there is more than one (Rodrigo 5 Dec 2026). */
+export function stepSentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9])/).map((x) => x.trim()).filter(Boolean)
+}
+
 export interface IngredientGroup {
   label: string | null
   items: RecipeItem[]

@@ -30,6 +30,7 @@ import {
 } from '../../lib/recipe'
 import { offerUndo } from '../../lib/undo'
 import CookMode from './CookMode'
+import StepText from './StepText'
 import { AddPhotoButton, FoodPhotoImg, RecipePhotos } from '../../components/FoodPhotos'
 import { recipeCovers } from '../../lib/foodPhotos'
 import type { FoodPhoto } from '../../lib/db'
@@ -133,7 +134,7 @@ export default function RecipesView({ userId }: { userId: string }) {
       {shown.length === 0 ? (
         <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
       ) : (
-        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="card divide-y divide-zinc-100 overflow-hidden lg:grid lg:grid-cols-2 lg:divide-y-0 dark:divide-zinc-800">
           {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} sort={sort} onOpen={() => setOpen(r.id)} />)}
         </ul>
       )}
@@ -159,26 +160,54 @@ function initials(name: string): string {
   return name.split(/[\s-]+/).filter((w) => /^[A-Za-zÄÖÜäöü]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 }
 
-/** Grid card (release 2): cover photo with meal prep and source on it, name in two lines, kcal and protein per portion. */
+/** Soft tints for recipes without a photo, chosen by name so a recipe keeps its colour. */
+const TINTS = [
+  'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+  'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+  'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
+  'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+]
+function tint(name: string): string {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return TINTS[h % TINTS.length]!
+}
+
+/** Source label; Instagram in the colours of its app (wish Rodrigo 5 December 2026). */
+export function SourceTag({ source, small = false }: { source: RecipeSource; small?: boolean }) {
+  const size = small ? 'px-1.5 py-px text-[10.5px]' : 'px-2 py-0.5 text-xs'
+  if (source === 'instagram')
+    return <span className={`${size} rounded-full bg-[linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888)] font-semibold text-white`}>Instagram</span>
+  return <span className={`${size} rounded-full bg-zinc-100 font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300`}>{RECIPE_SOURCE_LABEL[source]}</span>
+}
+
+/**
+ * List row (decision Rodrigo 5 December 2026, like the list view of Paprika or Mela): small cover or a soft tile with
+ * the initials, name in up to two lines, kcal and protein per portion, meal prep and source as small labels. The big
+ * photo is in the detail.
+ */
 function RecipeCard({ recipe: r, cover, sort, onOpen }: { recipe: Recipe; cover?: FoodPhoto; sort: RecipeSort; onOpen: () => void }) {
   const p = perPortion(r)
-  const tag = 'absolute top-2 rounded-full px-2 py-0.5 text-[10.5px] font-semibold'
   return (
     <li>
-      <button onClick={onOpen} className="card flex h-full w-full flex-col overflow-hidden text-left">
-        <span className="relative block aspect-square w-full bg-zinc-100 dark:bg-zinc-800">
-          {cover ? <FoodPhotoImg photo={cover} alt="" className="h-full w-full" />
-            : <span aria-hidden="true" className="flex h-full w-full items-center justify-center text-3xl font-semibold text-zinc-300 dark:text-zinc-600">{initials(r.name)}</span>}
-          {r.meal_prep && <span className={`${tag} left-2 bg-white/90 text-zinc-700`}>Meal prep · {r.portions}</span>}
-          {r.source && <span className={`${tag} right-2 bg-zinc-900/65 text-white`}>{RECIPE_SOURCE_LABEL[r.source]}</span>}
-        </span>
-        <span className="flex flex-1 flex-col px-2.5 pt-2 pb-2.5">
-          <span className="line-clamp-2 min-h-[2.5em] text-[13.5px] leading-tight font-semibold">{r.name || 'Untitled'}</span>
-          <span className="mt-1 text-[12.5px] text-zinc-500 tabular-nums dark:text-zinc-400">
-            <b className="text-zinc-900 dark:text-zinc-100">{num(p.kcal)}</b> kcal · <b className="text-zinc-900 dark:text-zinc-100">{Math.round(p.protein)} g</b> protein
-            {sort === 'protein' && <span className="block">{proteinPer100(r)} g per 100 kcal</span>}
+      <button onClick={onOpen} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
+        {cover ? <FoodPhotoImg photo={cover} alt="" className="h-14 w-14 shrink-0 rounded-xl" />
+          : <span aria-hidden="true" className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-base font-semibold ${tint(r.name)}`}>{initials(r.name)}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-[15px] leading-snug font-semibold">{r.name || 'Untitled'}</span>
+          <span className="mt-0.5 block text-[13px] text-zinc-500 tabular-nums dark:text-zinc-400">
+            <b className="font-semibold text-zinc-900 dark:text-zinc-100">{num(p.kcal)}</b> kcal · <b className="font-semibold text-zinc-900 dark:text-zinc-100">{Math.round(p.protein)} g</b> protein{sort === 'protein' ? ` · ${proteinPer100(r)} g/100 kcal` : ''}
           </span>
+          {(r.meal_prep || r.source) && (
+            <span className="mt-1 flex gap-1.5">
+              {r.source && <SourceTag source={r.source} small />}
+              {r.meal_prep && <span className="rounded-full bg-zinc-100 px-1.5 py-px text-[10.5px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Meal prep · {r.portions}</span>}
+            </span>
+          )}
         </span>
+        <span aria-hidden="true" className="shrink-0 text-zinc-300 dark:text-zinc-600">›</span>
       </button>
     </li>
   )
@@ -203,11 +232,11 @@ export function Stepper({ value, onChange, min = 1, max = 12, label, unit }: { v
  */
 export function AmountTable({ items, factor, grouped = false, small = false }: { items: RecipeItem[]; factor: number; grouped?: boolean; small?: boolean }) {
   return (
-    <ul className={small ? 'text-[13.5px]' : 'text-[15px]'}>
+    <ul className={small ? 'text-[13px]' : 'text-sm'}>
       {items.map((i) => {
         const a = itemAmount(i, factor)
         return (
-          <li key={i.id} className={`grid ${small ? 'grid-cols-[4.25rem_1fr] py-1' : 'grid-cols-[4.75rem_1fr] py-1.5'} gap-3 border-t border-zinc-100 first:border-t-0 dark:border-zinc-800`}>
+          <li key={i.id} className={`grid ${small ? 'grid-cols-[4rem_1fr] py-0.5' : 'grid-cols-[4.5rem_1fr] py-1.5'} gap-3 border-t border-zinc-100 first:border-t-0 dark:border-zinc-800`}>
             <b className={`text-right tabular-nums ${a.amount ? '' : 'font-normal text-zinc-400'}`}>{a.amount ?? '–'}</b>
             <span className="min-w-0">
               {tableName(i, grouped)}
@@ -235,7 +264,7 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
     RECIPE_CATEGORY_LABEL[r.category].replace(/s$/, ''),
     r.prep_min ? `${r.prep_min} min` : null,
     r.meal_prep ? `Meal prep · keeps ${r.keeps_days} d` : null,
-    r.source ? `${RECIPE_SOURCE_LABEL[r.source]}${r.source_ref && !link ? ` ${r.source_ref}` : ''}` : null,
+    r.source_ref && !link ? r.source_ref : null,
   ].filter(Boolean).join(' · ')
 
   const photoButton = (
@@ -251,7 +280,8 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
   return (
     <Sheet title={r.name || 'Recipe'} onClose={onClose}>
       <RecipePhotos userId={userId} recipeId={r.id} name={r.name} />
-      <p className="-mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+      <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400">
+        {r.source && <SourceTag source={r.source} />}
         {facts}
         {link && <> · <a href={link} target="_blank" rel="noreferrer" className="font-semibold text-accent-ink">Open source ›</a></>}
       </p>
@@ -293,7 +323,7 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
                 <li key={n} className="flex gap-3 border-t border-zinc-100 py-3 first:border-t-0 dark:border-zinc-800">
                   <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">{n + 1}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[15px] leading-snug">{stepText(s, r.items)}</p>
+                    <StepText text={stepText(s, r.items)} className="text-sm leading-snug" />
                     {used.length > 0 && <div className="mt-2 rounded-xl bg-zinc-50 px-2.5 py-1 dark:bg-zinc-800/60"><AmountTable items={used} factor={factor} grouped small /></div>}
                     {s.timer_s ? <span className="mt-2 inline-block rounded-full border border-blue-200 px-2 py-0.5 text-xs font-semibold text-accent-ink dark:border-blue-900">{Math.round(s.timer_s / 60)} min</span> : null}
                   </div>

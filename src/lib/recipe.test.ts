@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db, type InventoryItem, type Recipe } from './db'
 import { addStock } from './kitchen'
-import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, ingredientGroups, proteinPer100, shortName, stepItems, stepText } from './recipe'
+import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, stepSentences, ingredientGroups, proteinPer100, shortName, stepItems, stepText } from './recipe'
 import seed from './recipe.seed.test.json'
 
 const base = { user_id: 'u', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', deleted_at: null, lang: 'de', keeps_days: 3 }
@@ -51,6 +51,8 @@ describe('recipes (decision 19 November 2026)', () => {
     expect(ingredientGroups(wrap).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([['Adana', ['i1', 'i2']], ['Ezme', ['i3', 'i4']], [null, ['i5']]])
     expect(ingredientGroups({ ...wrap, steps: [] })).toHaveLength(1)
     expect(proteinPer100(wrap)).toBe(10)
+    expect(stepSentences('Adana formen und backen. Nach der Hälfte wenden.')).toEqual(['Adana formen und backen.', 'Nach der Hälfte wenden.'])
+    expect(stepSentences('Ofen auf 180 °C vorheizen.')).toHaveLength(1)
   })
 
   it('filters by category, source, name and ingredient (5 December 2026)', () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Recipe } from '../../lib/db'
 import { itemAmount, stepItems, stepText, tableName } from '../../lib/recipe'
+import StepText from './StepText'
 
 // Cooking mode (spec section 5, redesigned in release 2 of «Auftrag Rezeptseite», 5 December 2026): one step per
 // screen in large type without amounts, below it «You need» with the step's ingredients as a table to tick off, an
@@ -117,7 +118,7 @@ export default function CookMode({ recipe: r, portions, photo, onClose, onDone }
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <p className="mt-5 text-xs font-semibold tracking-widest text-zinc-500 uppercase dark:text-zinc-400">Step {index + 1} of {total}</p>
-            <p className="mt-2 text-2xl leading-snug font-semibold">{stepText(step, r.items)}</p>
+            <StepText text={stepText(step, r.items)} className="mt-2 flex flex-col gap-1 text-lg leading-snug font-semibold" />
             {used.length > 0 && (
               <div className="mt-5 rounded-2xl border border-zinc-200 px-3.5 py-1 dark:border-zinc-800">
                 <div className="pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">You need</div>
@@ -128,7 +129,7 @@ export default function CookMode({ recipe: r, portions, photo, onClose, onDone }
                     const ok = have.has(key)
                     return (
                       <li key={i.id} className="border-t border-zinc-100 first:border-t-0 dark:border-zinc-800">
-                        <button onClick={() => tick(key)} aria-pressed={ok} className={`grid w-full grid-cols-[1.5rem_4.75rem_1fr] items-baseline gap-2 py-2.5 text-left text-base ${ok ? 'text-zinc-400 line-through' : ''}`}>
+                        <button onClick={() => tick(key)} aria-pressed={ok} className={`grid w-full grid-cols-[1.5rem_4.5rem_1fr] items-baseline gap-2 py-2 text-left text-[15px] ${ok ? 'text-zinc-400 line-through' : ''}`}>
                           <span className={`flex h-5 w-5 items-center justify-center self-center rounded-md border-[1.5px] text-xs font-bold ${ok ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-zinc-300 dark:border-zinc-600'}`}>{ok ? '✓' : ''}</span>
                           <b className="text-right tabular-nums">{a.amount ?? '–'}</b>
                           <span>{tableName(i, true)}{a.hint && <span className="text-zinc-500"> · {a.hint}</span>}{!a.amount && <span className="text-zinc-500"> · to taste</span>}</span>
