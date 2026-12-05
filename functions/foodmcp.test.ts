@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { buildPreview, buildRecipe, handle, recipePreviewText, itemValues, stockQty, previewEntries, previewText, recipePreview, scaledAmount, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
+import { buildPreview, buildRecipe, handle, recipePreviewText, itemValues, stockQty, previewEntries, previewText, recipePreview, scaledAmount, stepWithNames, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
 
 const KEY = 'k'.repeat(40)
 const env: FoodEnv = { FOOD_MCP_KEY: KEY, FOOD_DATABASE_URL: 'postgresql://food:pw@ep-x.eu-central-1.aws.neon.tech/neondb', FOOD_USER_ID: 'u1' }
@@ -240,13 +240,14 @@ describe('food connector', () => {
     const args = { name: 'Reis mit Hack', category: 'meal', protein_type: 'beef', portions: 2, items: [
       { staple_id: MINCE.id, quantity: 1, unit: 'pack', unit_hint: '1 Packung' }, { staple_id: RICE.id, quantity: 150, unit: 'g' },
       { name: 'Tomaten', quantity: 200, unit: 'g', kcal: 36, protein_g: 1.8 }, { name: 'Salz, Pfeffer', to_taste: true }],
-      steps: [{ text: 'Reis {i2} kochen.', timer_s: 900 }, 'Hack {i1} anbraten, Tomaten {i3} dazu.'] }
+      steps: [{ text: '{i2} kochen.', timer_s: 900 }, '{i1} anbraten, {i3} dazu.'] }
     const preview = await tool('preview_recipe', args)
     expect(recipes).toHaveLength(1)
     expect(preview).toContain('Rezept      Reis mit Hack')
+    expect(stepWithNames('Mit {i1} würzen.', [{ id: 'i1', name: 'Rindshack bio 10 % (Coop)', qty: 250, unit: 'g', to_taste: false } as never])).toBe('Mit 250 g Rindshack bio würzen.')
     expect(preview).toContain('1 Packung · 250 g')
     expect(preview).toContain('Pro Portion       493 kcal · 31 g Protein')
-    expect(preview).toContain('1. Reis 150 g kochen. (Timer 15 min)')
+    expect(preview).toContain('1. 150 g Rice kochen. (Timer 15 min)')
     expect(preview).toContain('Speichern? (ja / ändern)')
     expect(await tool('confirm_recipe', { preview_token: token(preview) })).toContain('Gespeichert: Reis mit Hack')
     expect(await tool('confirm_recipe', { preview_token: token(preview) })).toBe('Bereits gespeichert.')

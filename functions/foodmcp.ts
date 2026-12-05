@@ -395,6 +395,22 @@ function perPortion(r: RecipeRow): { kcal: number; protein: number } {
 }
 
 /** Scaled amount like the app: grams and millilitres to 5, pieces and servings to 0.5. */
+/** Step text for the chat: a placeholder becomes «amount name» (5 December 2026: new steps name ingredients only via {iN}). */
+export function stepWithNames(text: string, items: RecipeItemRow[]): string {
+  return text.replace(/\{([a-z0-9]+)\}/gi, (whole: string, id: string, at: number) => {
+    const it = items.find((x) => x.id === id)
+    if (!it) return ''
+    const amount = scaledAmount(it, 1)
+    const name = it.name.split(',')[0]!.replace(/\s*\([^)]*\)/g, '').replace(/\s+\d.*$/, '').trim() || it.name
+    // Older steps name the ingredient themselves («Pasta {i2} kochen»): then only the amount, like the app
+    const word = name.split(/\s+/)[0]!.toLowerCase()
+    const before = text.slice(0, at).trimEnd().toLowerCase()
+    const after = text.slice(at + whole.length).trimStart().toLowerCase()
+    if (before.endsWith(word) || after.startsWith(word)) return amount
+    return amount === 'nach Geschmack' ? name : `${amount} ${name}`
+  })
+}
+
 export function scaledAmount(i: Pick<RecipeItemRow, 'qty' | 'unit' | 'to_taste'>, f: number): string {
   if (i.to_taste || i.qty === null || i.unit === null) return 'nach Geschmack'
   const raw = i.qty * f
@@ -413,7 +429,7 @@ export function recipeText(r: RecipeRow): string {
   for (const i of r.items) lines.push(`- ${i.name}: ${i.hint && !i.to_taste ? `${i.hint.n} ${i.hint.label} · ` : ''}${scaledAmount(i, 1)}`)
   if (r.steps.length) {
     lines.push('', 'Schritte')
-    r.steps.forEach((st, n) => lines.push(`${n + 1}. ${st.text.replace(/\{([a-z0-9]+)\}/gi, (_, id: string) => { const it = r.items.find((x) => x.id === id); return it ? scaledAmount(it, 1) : '' })}${st.timer_s ? ` (Timer ${Math.round(st.timer_s / 60)} min)` : ''}`))
+    r.steps.forEach((st, n) => lines.push(`${n + 1}. ${stepWithNames(st.text, r.items)}${st.timer_s ? ` (Timer ${Math.round(st.timer_s / 60)} min)` : ''}`))
   }
   if (r.notes) lines.push('', `Notiz: ${r.notes}`)
   return lines.join('\n')
@@ -431,7 +447,7 @@ export function recipePreviewText(r: RecipeRow, isNew: boolean): string {
     ...r.items.map((i) => `${pad(i.name, 28)}${pad(`${i.hint && !i.to_taste ? `${i.hint.n} ${i.hint.label} · ` : ''}${scaledAmount(i, 1)}`, 20)}${lpad(i.to_taste ? '' : num(Number(i.kcal)), 6)}${lpad(i.to_taste ? '' : `${round1(Number(i.protein_g))} g`, 9)}  ${i.to_taste ? '' : SOURCE_DE[i.source]}`),
     `Total             ${num(total.kcal)} kcal · ${Math.round(total.protein)} g Protein`,
     `Pro Portion       ${num(p.kcal)} kcal · ${Math.round(p.protein)} g Protein`,
-    ...(r.steps.length ? ['Schritte', ...r.steps.map((st, n) => `${n + 1}. ${st.text.replace(/\{([a-z0-9]+)\}/gi, (_, id: string) => { const it = r.items.find((x) => x.id === id); return it ? scaledAmount(it, 1) : '' })}${st.timer_s ? ` (Timer ${Math.round(st.timer_s / 60)} min)` : ''}`)] : []),
+    ...(r.steps.length ? ['Schritte', ...r.steps.map((st, n) => `${n + 1}. ${stepWithNames(st.text, r.items)}${st.timer_s ? ` (Timer ${Math.round(st.timer_s / 60)} min)` : ''}`)] : []),
     'Speichern? (ja / ändern)',
   ]
   return '```\n' + lines.join('\n') + '\n```'
