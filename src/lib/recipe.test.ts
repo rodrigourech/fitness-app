@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db, type InventoryItem, type Recipe } from './db'
 import { addStock } from './kitchen'
-import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, stepParts } from './recipe'
+import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, ingredientGroups, proteinPer100, shortName, stepItems, stepText } from './recipe'
 import seed from './recipe.seed.test.json'
 
 const base = { user_id: 'u', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', deleted_at: null, lang: 'de', keeps_days: 3 }
@@ -31,8 +31,26 @@ describe('recipes (decision 19 November 2026)', () => {
     expect(itemLine(pasta.items.find((i) => i.id === 'i6')!, 1)).toBe('1.5 Zehen · 8 g')
   })
 
-  it('step text shows the scaled amounts', () => {
-    expect(stepParts(pasta.steps[0]!, pasta.items, 2)).toEqual([{ text: 'Pasta ' }, { amount: '140 g' }, { text: ' in gesalzenem Wasser kochen, etwas Pastawasser beiseitestellen.' }])
+  it('step text names the ingredients, the amounts go to the table under the step (5 December 2026)', () => {
+    expect(stepText(pasta.steps[0]!, pasta.items)).toBe('Pasta in gesalzenem Wasser kochen, etwas Pastawasser beiseitestellen.')
+    expect(stepItems(pasta.steps[0]!, pasta.items).map((i) => i.id)).toEqual(['i2'])
+    expect(shortName('Rindshackfleisch (unter 15 % Fett)')).toBe('Rindshackfleisch')
+    expect(shortName('Freilandeier 53 g+')).toBe('Freilandeier')
+    expect(shortName('Wrap Tortillas Flour (Old El Paso)')).toBe('Wrap Tortillas Flour')
+    const item = (id: string, name: string) => ({ id, name, food_item_id: null, qty: 10, unit: 'g' as const, hint: null, to_taste: false, kcal: 10, protein_g: 1, source: 'estimate' as const })
+    const wrap = {
+      portions: 3,
+      items: [item('i1', 'Rindshack'), item('i2', 'Petersilie (Adana)'), item('i3', 'Tomate'), item('i4', 'Paprika (Ezme)'), item('i5', 'Skyr')],
+      steps: [
+        { text: '{i1}, {i2} vermengen und Adana formen.', timer_s: null, items: ['i1', 'i2'] },
+        { text: 'Für die Ezme {i3} und {i4} hacken.', timer_s: null, items: ['i3', 'i4'] },
+        { text: '{i5} verrühren.', timer_s: null, items: ['i5'] },
+      ],
+    }
+    expect(stepText(wrap.steps[0]!, wrap.items)).toBe('Rindshack, Petersilie vermengen und Adana formen.')
+    expect(ingredientGroups(wrap).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([['Adana', ['i1', 'i2']], ['Ezme', ['i3', 'i4']], [null, ['i5']]])
+    expect(ingredientGroups({ ...wrap, steps: [] })).toHaveLength(1)
+    expect(proteinPer100(wrap)).toBe(10)
   })
 
   it('filters by category, source, name and ingredient (5 December 2026)', () => {

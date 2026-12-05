@@ -391,4 +391,4 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Weekly Check-in am Montag: Gewicht aus body_weight, Taille am Nabel (0.5 cm) und Körperfett der Beurer-Waage (nur Trend) in der eigenen Tabelle body_measurement, eine Zeile pro Tag; Fotos am ersten Montag im Monat; «Remind me tomorrow» bis die Woche gespeichert ist, über die Geräte synchronisiert
 - Check-in und Rezeptseite in einem Deploy (Antwort Rodrigo «Ja, zusammen»)
 - Rezeptseite in zwei Releases: zuerst Quelle und Vorrat, danach das neue Layout nach Mockup-Freigabe
-
+- Release 2: Mengen stehen nur in Tabellen (Zutatenliste und kleine Tabelle unter jedem Schritt), nicht hervorgehoben im Schritttext (Rodrigo: «tabellarisch»); Sortierung der Liste nach Name oder Protein pro kcal; Kochmodus ohne Listenansicht

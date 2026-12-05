@@ -57,24 +57,93 @@ export function itemLine(item: RecipeItem, factor: number): string {
   return a.hint ? `${a.hint} · ${a.amount}` : a.amount
 }
 
-export type StepPart = { text: string } | { amount: string }
-
-/** Step text with the placeholders {item id} replaced by the scaled amounts (shown bold). */
-export function stepParts(step: RecipeStep, items: RecipeItem[], factor: number): StepPart[] {
-  const out: StepPart[] = []
-  const re = /\{([a-z0-9]+)\}/gi
-  let last = 0
-  for (let m = re.exec(step.text); m; m = re.exec(step.text)) {
-    if (m.index > last) out.push({ text: step.text.slice(last, m.index) })
-    const item = items.find((i) => i.id === m![1])
-    const a = item ? itemAmount(item, factor) : null
-    if (a?.amount) out.push({ amount: a.amount })
-    last = m.index + m[0].length
-  }
-  if (last < step.text.length) out.push({ text: step.text.slice(last) })
-  // Two spaces where a placeholder without amount was removed
-  return out.map((p) => ('text' in p ? { text: p.text.replace(/\s{2,}/g, ' ') } : p))
+/** Part of a recipe in brackets at the end of an ingredient, like «Spitzpaprika rot (Ezme)»: one word without digits. */
+function partOf(name: string): string | null {
+  const m = /\(([A-Za-zÄÖÜäöüß-]+)\)\s*$/.exec(name)
+  return m ? m[1]! : null
 }
+
+/** Short ingredient name for step texts: without brackets, the text after a comma and trailing sizes («Eier 53 g+»). */
+export function shortName(name: string): string {
+  const s = name.split(',')[0]!.replace(/\s*\([^)]*\)/g, '').replace(/\s+\d.*$/, '').trim()
+  return s || name.trim()
+}
+
+/** Ingredient name for the table: the part label is dropped when the list is grouped by it. */
+export function tableName(item: RecipeItem, grouped: boolean): string {
+  const part = grouped ? partOf(item.name) : null
+  return part ? item.name.replace(/\s*\([^)]*\)\s*$/, '').trim() : item.name
+}
+
+function refs(step: RecipeStep): string[] {
+  const ids = [...step.text.matchAll(/\{([a-z0-9]+)\}/gi)].map((m) => m[1]!)
+  return [...new Set([...ids, ...(step.items ?? [])])]
+}
+
+/** Ingredients a step uses, in the order of the step text (shown as a small table under the step). */
+export function stepItems(step: RecipeStep, items: RecipeItem[]): RecipeItem[] {
+  return refs(step).map((id) => items.find((i) => i.id === id)).filter((i): i is RecipeItem => i !== undefined)
+}
+
+/**
+ * Step text without amounts (decision Rodrigo 5 December 2026: amounts only in a table under the step): every
+ * placeholder becomes the short ingredient name, unless the text already names it right there («Pasta {i1}»).
+ */
+export function stepText(step: RecipeStep, items: RecipeItem[]): string {
+  const out = step.text.replace(/\{([a-z0-9]+)\}/gi, (whole, id: string, at: number, text: string) => {
+    const item = items.find((i) => i.id === id)
+    if (!item) return ''
+    const name = shortName(item.name)
+    const word = name.split(/\s+/)[0]!.toLowerCase()
+    const before = text.slice(0, at).trimEnd().toLowerCase()
+    const after = text.slice(at + whole.length).trimStart().toLowerCase()
+    return before.endsWith(word) || after.startsWith(word) ? '' : name
+  })
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim()
+}
+
+export interface IngredientGroup {
+  label: string | null
+  items: RecipeItem[]
+}
+
+/**
+ * Ingredients grouped by the parts of a recipe (Adana, Ezme): only when at least two parts are named in brackets and
+ * in the steps. An ingredient without a part takes the part of the first step that uses it; the rest comes last.
+ */
+export function ingredientGroups(recipe: Pick<Recipe, 'items' | 'steps'>): IngredientGroup[] {
+  const steps = recipe.steps.map((s) => s.text.toLowerCase()).join(' ')
+  const labels = new Set(recipe.items.map((i) => partOf(i.name)).filter((l): l is string => !!l && steps.includes(l.toLowerCase())))
+  if (labels.size < 2) return [{ label: null, items: recipe.items }]
+  const own = (i: RecipeItem) => { const l = partOf(i.name); return l && labels.has(l) ? l : null }
+  const stepLabel = recipe.steps.map((s) => {
+    const count = new Map<string, number>()
+    for (const i of stepItems(s, recipe.items)) { const l = own(i); if (l) count.set(l, (count.get(l) ?? 0) + 1) }
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  })
+  const groupOf = (i: RecipeItem): string | null => {
+    const l = own(i)
+    if (l) return l
+    const n = recipe.steps.findIndex((s) => refs(s).includes(i.id))
+    return n >= 0 ? stepLabel[n]! : null
+  }
+  const groups: IngredientGroup[] = []
+  for (const i of recipe.items) {
+    const label = groupOf(i)
+    const g = groups.find((x) => x.label === label)
+    if (g) g.items.push(i)
+    else groups.push({ label, items: [i] })
+  }
+  return [...groups.filter((g) => g.label !== null), ...groups.filter((g) => g.label === null)]
+}
+
+/** Protein per 100 kcal, one decimal. */
+export function proteinPer100(recipe: Pick<Recipe, 'items' | 'portions'>): number {
+  const p = perPortion(recipe)
+  return p.kcal > 0 ? Math.round((p.protein / p.kcal) * 1000) / 10 : 0
+}
+
+export type RecipeSort = 'name' | 'protein'
 
 /** Items of the whole cooked amount (cooked portions), as stored in entries. */
 export function cookedItems(recipe: Recipe, cooked: number): FoodEntryItem[] {
@@ -220,13 +289,13 @@ export function recipeFromEntry(userId: string, entry: { title: string; items: F
  * Search and filter of the recipe list (decision 5 December 2026): the protein filter is gone; the search finds the
  * name and the ingredients («Skyr», «Poulet»); the source chips filter by where the recipe comes from.
  */
-export function filterRecipes(recipes: Recipe[], category: RecipeCategory, source: RecipeSource | 'all', query: string): Recipe[] {
+export function filterRecipes(recipes: Recipe[], category: RecipeCategory, source: RecipeSource | 'all', query: string, sort: RecipeSort = 'name'): Recipe[] {
   const q = query.trim().toLowerCase()
   return recipes
     .filter((r) => r.deleted_at === null && r.category === category)
     .filter((r) => source === 'all' || (r.source ?? null) === source)
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.items.some((i) => i.name.toLowerCase().includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    .sort((a, b) => (sort === 'protein' ? proteinPer100(b) - proteinPer100(a) : 0) || a.name.localeCompare(b.name, 'de'))
 }
 
 /** Time of a planned slot (re-exported for the planning sheet). */

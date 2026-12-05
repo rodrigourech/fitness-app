@@ -1,7 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import Sheet from '../../components/Sheet'
-import { useSwipeX } from '../../hooks/useSwipeX'
 import { db, type FoodCategory, type FoodItem, type ProteinType, type Recipe, type RecipeCategory, type RecipeItem, type RecipeSource } from '../../lib/db'
 import { CATEGORY_LABEL, addDaysKey, categoryAt, localDay, stapleValues } from '../../lib/food'
 import {
@@ -14,16 +13,20 @@ import {
   defaultRecipePlan,
   deleteRecipe,
   filterRecipes,
+  ingredientGroups,
   isFridge,
   itemAmount,
   logRecipe,
   newRecipe,
   perPortion,
   planRecipe,
-  putInFridge,
+  proteinPer100,
   saveRecipe,
-  stepParts,
+  stepItems,
+  stepText,
+  tableName,
   type PlanSlot,
+  type RecipeSort,
 } from '../../lib/recipe'
 import { offerUndo } from '../../lib/undo'
 import CookMode from './CookMode'
@@ -32,9 +35,20 @@ import { recipeCovers } from '../../lib/foodPhotos'
 import type { FoodPhoto } from '../../lib/db'
 
 // Recipes in the Food tab (decision Rodrigo 19 November 2026, spec «Feature Rezepte, Kochmodus und Kitchen», sections
-// 3 to 6): list with tabs Meals, Desserts, Snacks and protein chips, detail with portion stepper where the amounts are
-// the most important part (weight always at the far right in bold, grey hint before it), cooking mode, planning of the
-// cooked portions with «Fridge» for portions without a day. Recipe contents are German, the interface English.
+// 3 to 6; release 2 of «Auftrag Rezeptseite», mockup rezepte_release2_mockup.png approved 5 December 2026): list as a
+// photo grid with kcal and protein per portion, source chips and sort; detail with three values per portion, the
+// ingredients as a table (amount left, name right, grouped by the parts of the recipe), numbered steps with their own
+// small table of amounts (no amounts inside the text), cooking mode, planning of the cooked portions with «Fridge».
+// Recipe contents are German, the interface English.
+
+const SORT_KEY = 'recipe-sort'
+function loadSort(): RecipeSort {
+  try {
+    return localStorage.getItem(SORT_KEY) === 'protein' ? 'protein' : 'name'
+  } catch {
+    return 'name'
+  }
+}
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const PLAN_CATEGORIES: (FoodCategory | 'fridge')[] = ['breakfast', 'lunch', 'dinner', 'snack', 'fridge']
@@ -57,13 +71,22 @@ export default function RecipesView({ userId }: { userId: string }) {
   const [category, setCategory] = useState<RecipeCategory>('meal')
   const [source, setSource] = useState<RecipeSource | 'all'>('all')
   const [query, setQuery] = useState('')
+  const [sort, setSortState] = useState<RecipeSort>(loadSort)
   const [open, setOpen] = useState<string | null>(null)
   const [edit, setEdit] = useState<Recipe | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Recipe | null>(null)
   if (recipes === undefined || staples === undefined) return null
 
   const live = recipes.filter((r) => r.deleted_at === null)
-  const shown = filterRecipes(live, category, source, query)
+  const shown = filterRecipes(live, category, source, query, sort)
+  const setSort = (x: RecipeSort) => {
+    setSortState(x)
+    try {
+      localStorage.setItem(SORT_KEY, x)
+    } catch {
+      /* private mode */
+    }
+  }
   const sources = RECIPE_SOURCES.filter((x) => live.some((r) => r.category === category && r.source === x))
   const current = open ? live.find((r) => r.id === open) : undefined
 
@@ -92,22 +115,26 @@ export default function RecipesView({ userId }: { userId: string }) {
         className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-base dark:border-zinc-700 dark:bg-zinc-900" />
 
       {/* Source chips (decision 5 December 2026) instead of the protein chips; only sources that occur in this tab */}
-      {sources.length > 0 && (
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Source">
-          {(['all', ...sources] as const).map((x) => (
+      <div className="flex items-center gap-2">
+        <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Source">
+          {sources.length > 0 && (['all', ...sources] as const).map((x) => (
             <button key={x} onClick={() => setSource(x)} aria-pressed={source === x}
               className={`shrink-0 rounded-full border px-3 py-1 text-sm font-medium ${source === x ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'}`}>
               {x === 'all' ? 'All' : RECIPE_SOURCE_LABEL[x]}
             </button>
           ))}
         </div>
-      )}
+        <button onClick={() => setSort(sort === 'name' ? 'protein' : 'name')} aria-label={`Sorted by ${sort === 'name' ? 'name' : 'protein per kcal'}, change`}
+          className="shrink-0 pb-1 text-sm font-semibold text-accent-ink">
+          {sort === 'name' ? 'A–Z' : 'Protein/kcal'} ⇅
+        </button>
+      </div>
 
       {shown.length === 0 ? (
         <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} onOpen={() => setOpen(r.id)} onDelete={() => setConfirmDelete(r)} />)}
+        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+          {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} sort={sort} onOpen={() => setOpen(r.id)} />)}
         </ul>
       )}
 
@@ -128,84 +155,88 @@ export default function RecipesView({ userId }: { userId: string }) {
   )
 }
 
-function RecipeCard({ recipe: r, cover, onOpen, onDelete }: { recipe: Recipe; cover?: FoodPhoto; onOpen: () => void; onDelete: () => void }) {
-  const swipe = useSwipeX((dir) => dir === 'left' && onDelete(), { left: true, right: false })
+function initials(name: string): string {
+  return name.split(/[\s-]+/).filter((w) => /^[A-Za-zÄÖÜäöü]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
+}
+
+/** Grid card (release 2): cover photo with meal prep and source on it, name in two lines, kcal and protein per portion. */
+function RecipeCard({ recipe: r, cover, sort, onOpen }: { recipe: Recipe; cover?: FoodPhoto; sort: RecipeSort; onOpen: () => void }) {
   const p = perPortion(r)
+  const tag = 'absolute top-2 rounded-full px-2 py-0.5 text-[10.5px] font-semibold'
   return (
-    <li className="relative touch-pan-y" {...swipe.handlers}>
-      {swipe.dx !== 0 && <div aria-hidden="true" className="absolute inset-0 flex items-center justify-end rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white">Delete</div>}
-      <button onClick={onOpen} className="card relative flex w-full items-center gap-3 p-3 text-left"
-        style={swipe.dx ? { transform: `translateX(${swipe.dx}px)` } : { transition: 'transform 150ms ease-out' }}>
-        {/* Cover photo (decision 22 November 2026); the protein dot is gone with the protein filter (5 December 2026) */}
-        {cover ? <FoodPhotoImg photo={cover} alt="" className="h-12 w-12 shrink-0 rounded-xl" />
-          : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-xl bg-zinc-100 dark:bg-zinc-800" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">{r.name || 'Untitled'}</span>
-          <span className="block text-sm text-zinc-500 dark:text-zinc-400">
-            {r.meal_prep ? `Meal prep · ${r.portions} portions` : `${r.portions} ${r.portions === 1 ? 'portion' : 'portions'}`}{r.prep_min ? ` · ${r.prep_min} min` : ''}
-          </span>
+    <li>
+      <button onClick={onOpen} className="card flex h-full w-full flex-col overflow-hidden text-left">
+        <span className="relative block aspect-square w-full bg-zinc-100 dark:bg-zinc-800">
+          {cover ? <FoodPhotoImg photo={cover} alt="" className="h-full w-full" />
+            : <span aria-hidden="true" className="flex h-full w-full items-center justify-center text-3xl font-semibold text-zinc-300 dark:text-zinc-600">{initials(r.name)}</span>}
+          {r.meal_prep && <span className={`${tag} left-2 bg-white/90 text-zinc-700`}>Meal prep · {r.portions}</span>}
+          {r.source && <span className={`${tag} right-2 bg-zinc-900/65 text-white`}>{RECIPE_SOURCE_LABEL[r.source]}</span>}
         </span>
-        <span className="shrink-0 text-right tabular-nums">
-          <span className="block text-sm font-semibold">{num(p.kcal)} kcal</span>
-          <span className="block text-sm text-zinc-500 dark:text-zinc-400">{Math.round(p.protein)} g protein</span>
+        <span className="flex flex-1 flex-col px-2.5 pt-2 pb-2.5">
+          <span className="line-clamp-2 min-h-[2.5em] text-[13.5px] leading-tight font-semibold">{r.name || 'Untitled'}</span>
+          <span className="mt-1 text-[12.5px] text-zinc-500 tabular-nums dark:text-zinc-400">
+            <b className="text-zinc-900 dark:text-zinc-100">{num(p.kcal)}</b> kcal · <b className="text-zinc-900 dark:text-zinc-100">{Math.round(p.protein)} g</b> protein
+            {sort === 'protein' && <span className="block">{proteinPer100(r)} g per 100 kcal</span>}
+          </span>
         </span>
       </button>
     </li>
   )
 }
 
-export function Stepper({ value, onChange, min = 1, max = 12, label }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string }) {
-  const btn = 'flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 text-lg font-semibold disabled:opacity-30 dark:border-zinc-700'
+export function Stepper({ value, onChange, min = 1, max = 12, label, unit }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string; unit?: [string, string] }) {
+  const btn = 'flex h-8 w-9 items-center justify-center text-lg font-semibold disabled:opacity-30'
   return (
-    <span className="flex items-center gap-3" role="group" aria-label={label}>
+    <span className="flex items-center rounded-xl border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900" role="group" aria-label={label}>
       <button aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - 1)} className={btn}>−</button>
-      <span className="min-w-6 text-center text-lg font-bold tabular-nums">{value}</span>
+      <span className="min-w-[5.5rem] border-x border-zinc-200 px-2 text-center text-sm font-semibold tabular-nums dark:border-zinc-700">
+        {value}{unit ? ` ${value === 1 ? unit[0] : unit[1]}` : ''}
+      </span>
       <button aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + 1)} className={btn}>+</button>
     </span>
   )
 }
 
-/** One ingredient: name left; at the far right the weight in bold, the grey hint before it. */
-export function IngredientRow({ item, factor }: { item: RecipeItem; factor: number }) {
-  const a = itemAmount(item, factor)
+/**
+ * Amounts as a table (decision Rodrigo 5 December 2026, «tabellarisch»): amount right-aligned in its own column, the
+ * ingredient beside it, the grey hint («1 EL») after the name; «to taste» without an amount.
+ */
+export function AmountTable({ items, factor, grouped = false, small = false }: { items: RecipeItem[]; factor: number; grouped?: boolean; small?: boolean }) {
   return (
-    <li className="flex items-baseline justify-between gap-3 py-2">
-      <span className="min-w-0">{item.name}</span>
-      <span className="shrink-0 text-right tabular-nums">
-        {a.amount ? (
-          <>
-            {a.hint && <span className="text-zinc-500 dark:text-zinc-400">{a.hint} · </span>}
-            <b>{a.amount}</b>
-          </>
-        ) : <span className="text-zinc-500 dark:text-zinc-400">nach Geschmack</span>}
-      </span>
-    </li>
+    <ul className={small ? 'text-[13.5px]' : 'text-[15px]'}>
+      {items.map((i) => {
+        const a = itemAmount(i, factor)
+        return (
+          <li key={i.id} className={`grid ${small ? 'grid-cols-[4.25rem_1fr] py-1' : 'grid-cols-[4.75rem_1fr] py-1.5'} gap-3 border-t border-zinc-100 first:border-t-0 dark:border-zinc-800`}>
+            <b className={`text-right tabular-nums ${a.amount ? '' : 'font-normal text-zinc-400'}`}>{a.amount ?? '–'}</b>
+            <span className="min-w-0">
+              {tableName(i, grouped)}
+              {a.hint && <span className="text-zinc-500 dark:text-zinc-400"> · {a.hint}</span>}
+              {!a.amount && <span className="text-zinc-500 dark:text-zinc-400"> · to taste</span>}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
-}
-
-function Badge({ children }: { children: ReactNode }) {
-  return <span className="flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{children}</span>
 }
 
 function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId: string; recipe: Recipe; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
   const [portions, setPortions] = useState(Math.max(1, Math.round(r.portions)))
-  const [steps, setSteps] = useState<'closed' | 'short' | 'all'>('closed')
   const [cooking, setCooking] = useState(false)
   const [plan, setPlan] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const factor = portions / (r.portions > 0 ? r.portions : 1)
   const per = perPortion(r)
-  const visibleSteps = steps === 'all' ? r.steps : r.steps.slice(0, 3)
-
-  const logOne = async () => {
-    const now = new Date()
-    await logRecipe(userId, r, [{ day: localDay(now), category: categoryAt(now) }], now)
-    setDone(`Logged 1 portion as ${CATEGORY_LABEL[categoryAt(now)].toLowerCase()}.`)
-  }
-  const fridge = async () => {
-    await putInFridge(userId, r, portions)
-    setDone(`${portions} ${portions === 1 ? 'portion' : 'portions'} in the fridge.`)
-  }
+  const groups = ingredientGroups(r)
+  const grouped = groups.length > 1
+  const link = r.source_ref && /^https?:\/\//i.test(r.source_ref) ? r.source_ref : null
+  const facts = [
+    RECIPE_CATEGORY_LABEL[r.category].replace(/s$/, ''),
+    r.prep_min ? `${r.prep_min} min` : null,
+    r.meal_prep ? `Meal prep · keeps ${r.keeps_days} d` : null,
+    r.source ? `${RECIPE_SOURCE_LABEL[r.source]}${r.source_ref && !link ? ` ${r.source_ref}` : ''}` : null,
+  ].filter(Boolean).join(' · ')
 
   const photoButton = (
     <AddPhotoButton userId={userId} target={{ recipeId: r.id }} kind="dish"
@@ -216,73 +247,78 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
   if (cooking) return <CookMode recipe={r} portions={portions} photo={photoButton} onClose={() => setCooking(false)} onDone={() => { setCooking(false); setPlan(true) }} />
   if (plan) return <PlanSheet userId={userId} recipe={r} portions={portions} onClose={() => setPlan(false)} onSaved={(t) => { setPlan(false); setDone(t) }} />
 
+  const h3 = 'text-[15px] font-bold'
   return (
     <Sheet title={r.name || 'Recipe'} onClose={onClose}>
       <RecipePhotos userId={userId} recipeId={r.id} name={r.name} />
-      <div className="-mt-1 flex flex-wrap gap-1.5">
-        <Badge>{RECIPE_CATEGORY_LABEL[r.category].replace(/s$/, '')}</Badge>
-        {r.source && <Badge>{RECIPE_SOURCE_LABEL[r.source]}{r.source_ref && !/^https?:/i.test(r.source_ref) ? ` · ${r.source_ref}` : ''}</Badge>}
-        {r.source_ref && /^https?:\/\//i.test(r.source_ref) && <a href={r.source_ref} target="_blank" rel="noreferrer" className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-accent-ink dark:bg-zinc-800">Open source ›</a>}
-        {r.prep_min && <Badge>{r.prep_min} min</Badge>}
-        {r.meal_prep && <Badge>Meal prep</Badge>}
+      <p className="-mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+        {facts}
+        {link && <> · <a href={link} target="_blank" rel="noreferrer" className="font-semibold text-accent-ink">Open source ›</a></>}
+      </p>
+
+      {/* Three values per portion (release 2): kcal, protein, protein per 100 kcal */}
+      <div className="mt-3 grid grid-cols-3 divide-x divide-zinc-100 rounded-2xl border border-zinc-200 text-center dark:divide-zinc-800 dark:border-zinc-800">
+        {[[num(per.kcal), 'kcal'], [`${Math.round(per.protein)} g`, 'protein'], [`${proteinPer100(r)} g`, 'per 100 kcal']].map(([v, l]) => (
+          <div key={l} className="px-2 py-2">
+            <div className="text-xl font-bold tabular-nums">{v}</div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{l}</div>
+          </div>
+        ))}
       </div>
+      <p className="mt-1 text-center text-[11px] text-zinc-400">per portion</p>
 
       <div className="mt-4 flex items-center justify-between">
-        <span className="text-sm font-semibold">Portions</span>
-        <Stepper value={portions} onChange={setPortions} label="Portions" />
+        <h3 className={h3}>Ingredients</h3>
+        <Stepper value={portions} onChange={setPortions} label="Portions" unit={['portion', 'portions']} />
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <div className="rounded-2xl bg-zinc-100 px-3 py-2 dark:bg-zinc-800/70">
-          <div className="text-xs font-semibold text-zinc-500 uppercase dark:text-zinc-400">kcal / portion</div>
-          <div className="text-xl font-bold tabular-nums">{num(per.kcal)}</div>
-        </div>
-        <div className="rounded-2xl bg-zinc-100 px-3 py-2 dark:bg-zinc-800/70">
-          <div className="text-xs font-semibold text-zinc-500 uppercase dark:text-zinc-400">Protein / portion</div>
-          <div className="text-xl font-bold tabular-nums">{Math.round(per.protein)} g</div>
-        </div>
+      <div className="mt-2 rounded-2xl border border-zinc-200 px-3 py-1 dark:border-zinc-800">
+        {groups.map((g) => (
+          <div key={g.label ?? 'rest'}>
+            {grouped && <div className="pt-2 pb-0.5 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{g.label ?? 'Other'}</div>}
+            <AmountTable items={g.items} factor={factor} grouped={grouped} />
+          </div>
+        ))}
       </div>
-
-      <h3 className="mt-5 text-xs font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">Ingredients for {portions}</h3>
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">{r.items.map((i) => <IngredientRow key={i.id} item={i} factor={factor} />)}</ul>
 
       {r.steps.length > 0 && (
-        <div className="mt-3 overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
-          <button onClick={() => setSteps(steps === 'closed' ? 'short' : 'closed')} aria-expanded={steps !== 'closed'} className="flex w-full items-center justify-between px-3 py-3 text-left font-semibold">
-            <span>Instructions</span>
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.steps.length} {steps === 'closed' ? '▾' : '▴'}</span>
-          </button>
-          {steps !== 'closed' && (
-            <ol className="flex flex-col gap-2 border-t border-zinc-100 px-3 py-3 text-sm dark:border-zinc-800">
-              {visibleSteps.map((s, n) => (
-                <li key={n} className="grid grid-cols-[1.25rem_1fr] gap-1">
-                  <span className="font-semibold text-zinc-400 tabular-nums">{n + 1}</span>
-                  <span>{stepParts(s, r.items, factor).map((p, k) => ('amount' in p ? <b key={k}>{p.amount}</b> : <span key={k}>{p.text}</span>))}</span>
-                </li>
-              ))}
-              {steps === 'short' && r.steps.length > 3 && (
-                <li><button onClick={() => setSteps('all')} className="text-sm font-semibold text-accent">Show all {r.steps.length}</button></li>
-              )}
-            </ol>
-          )}
-        </div>
-      )}
-      {r.notes && <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">{r.notes}</p>}
-
-      {done ? (
-        <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">{done}</p>
-      ) : (
-        <div className="mt-5 flex flex-col gap-2">
-          {r.steps.length > 0 && <button onClick={() => setCooking(true)} className="rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Start cooking</button>}
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => void logOne()} className="rounded-xl border border-zinc-200 py-3 text-sm font-semibold dark:border-zinc-700">Log 1 now</button>
-            <button onClick={() => setPlan(true)} className="rounded-xl border border-zinc-200 py-3 text-sm font-semibold dark:border-zinc-700">Plan {portions}</button>
+        <>
+          <div className="mt-5 flex items-baseline justify-between">
+            <h3 className={h3}>Steps</h3>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.steps.length} steps · {portions} {portions === 1 ? 'portion' : 'portions'}</span>
           </div>
-          <button onClick={() => void fridge()} className="rounded-xl border border-zinc-200 py-3 text-sm font-semibold dark:border-zinc-700">Put {portions} in fridge</button>
-        </div>
+          <ol className="mt-1">
+            {r.steps.map((s, n) => {
+              const used = stepItems(s, r.items)
+              return (
+                <li key={n} className="flex gap-3 border-t border-zinc-100 py-3 first:border-t-0 dark:border-zinc-800">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">{n + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] leading-snug">{stepText(s, r.items)}</p>
+                    {used.length > 0 && <div className="mt-2 rounded-xl bg-zinc-50 px-2.5 py-1 dark:bg-zinc-800/60"><AmountTable items={used} factor={factor} grouped small /></div>}
+                    {s.timer_s ? <span className="mt-2 inline-block rounded-full border border-blue-200 px-2 py-0.5 text-xs font-semibold text-accent-ink dark:border-blue-900">{Math.round(s.timer_s / 60)} min</span> : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </>
       )}
+      {r.notes && (
+        <details className="mt-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <summary className="cursor-pointer text-sm font-semibold">Notes</summary>
+          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{r.notes}</p>
+        </details>
+      )}
+
+      {done && <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">{done}</p>}
       <div className="mt-4 flex justify-between text-sm">
         <button onClick={onEdit} className="font-semibold text-accent">Edit</button>
         <button onClick={onDelete} className="font-semibold text-red-600 dark:text-red-400">Delete</button>
+      </div>
+      {/* Actions stay at the thumb while scrolling; «Log» plans the chosen portions (now, a day or the fridge) */}
+      <div style={{ bottom: 'calc(-1 * max(env(safe-area-inset-bottom), 1.25rem))' }} className="sticky -mx-5 mt-3 -mb-[max(env(safe-area-inset-bottom),1.25rem)] flex gap-2 border-t border-zinc-100 bg-white/95 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+        <button onClick={() => setPlan(true)} className={`${r.steps.length > 0 ? 'flex-[0.7]' : 'flex-1'} rounded-xl border border-zinc-200 py-3 text-sm font-semibold text-accent-ink dark:border-zinc-700`}>Log {portions}</button>
+        {r.steps.length > 0 && <button onClick={() => setCooking(true)} className="flex-1 rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Start cooking</button>}
       </div>
     </Sheet>
   )
