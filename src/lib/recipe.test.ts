@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db, type InventoryItem, type Recipe } from './db'
 import { addStock } from './kitchen'
-import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, stepSentences, ingredientGroups, proteinPer100, shortName, stepItems, stepText } from './recipe'
+import { deleteRecipe, eatFromFridge, filterRecipes, freshState, itemLine, logRecipe, perPortion, planRecipe, recipeFromEntry, roundAmount, recipeFolders, stepSentences, ingredientGroups, proteinPer100, shortName, stepItems, stepText } from './recipe'
 import seed from './recipe.seed.test.json'
 
 const base = { user_id: 'u', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', deleted_at: null, lang: 'de', keeps_days: 3 }
@@ -56,12 +56,16 @@ describe('recipes (decision 19 November 2026)', () => {
   })
 
   it('filters by category, source, name and ingredient (5 December 2026)', () => {
-    expect(filterRecipes(recipes, 'snack', 'all', 'toast')).toHaveLength(1)
+    expect(filterRecipes(recipes, null, 'all', 'toast')).toHaveLength(1)
     // Ingredient search: Skyr is an ingredient of the Turkish pasta and the chicken tacos
-    expect(filterRecipes(recipes, 'meal', 'all', 'skyr').map((r) => r.name)).toEqual(expect.arrayContaining(['Türkische Pasta mit Skyr', 'Chicken Tacos']))
+    expect(filterRecipes(recipes, null, 'all', 'skyr').map((r) => r.name)).toEqual(expect.arrayContaining(['Türkische Pasta mit Skyr', 'Chicken Tacos']))
     const tagged = recipes.map((r) => (r.name === 'Chicken Tacos' ? { ...r, source: 'instagram' as const } : r))
-    expect(filterRecipes(tagged, 'meal', 'instagram', '').map((r) => r.name)).toEqual(['Chicken Tacos'])
-    expect(filterRecipes(tagged, 'meal', 'own', '')).toHaveLength(0)
+    expect(filterRecipes(tagged, null, 'instagram', '').map((r) => r.name)).toEqual(['Chicken Tacos'])
+    expect(filterRecipes(tagged, null, 'own', '')).toHaveLength(0)
+    // Folders (6 December 2026): one per recipe, fixed order first, recipes without folder only under «All»
+    const foldered = recipes.map((r, k) => ({ ...r, folder: k === 0 ? 'Zuletzt' : k < 3 ? 'Poulet' : k < 5 ? 'Hackfleisch' : null }))
+    expect(recipeFolders(foldered).map((f) => [f.name, f.recipes.length])).toEqual([['Hackfleisch', 2], ['Poulet', 2], ['Zuletzt', 1]])
+    expect(filterRecipes(foldered, 'Poulet', 'all', '')).toHaveLength(2)
   })
 
   it('plans portions on days and in the fridge; fridge portions do not count yet', () => {

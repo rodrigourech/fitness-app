@@ -21,6 +21,7 @@ import {
   perPortion,
   planRecipe,
   proteinPer100,
+  recipeFolders,
   saveRecipe,
   stepItems,
   stepText,
@@ -40,7 +41,8 @@ import type { FoodPhoto } from '../../lib/db'
 // photo grid with kcal and protein per portion, source chips and sort; detail with three values per portion, the
 // ingredients as a table (amount left, name right, grouped by the parts of the recipe), numbered steps with their own
 // small table of amounts (no amounts inside the text), cooking mode, planning of the cooked portions with «Fridge».
-// Recipe contents are German, the interface English.
+// Folders («Auftrag Rezeptordner», 6 December 2026): the page opens on the folders (one per recipe), «All recipes» is a
+// slim row above them, the search always covers every recipe. Recipe contents are German, the interface English.
 
 const SORT_KEY = 'recipe-sort'
 function loadSort(): RecipeSort {
@@ -69,7 +71,8 @@ export default function RecipesView({ userId }: { userId: string }) {
   const recipes = useLiveQuery(() => db.recipe.toArray(), [])
   const staples = useLiveQuery(() => db.food_item.toArray(), [])
   const covers = useLiveQuery(() => recipeCovers(), [])
-  const [category, setCategory] = useState<RecipeCategory>('meal')
+  // undefined = folder overview, null = all recipes, text = one folder
+  const [folder, setFolder] = useState<string | null | undefined>(undefined)
   const [source, setSource] = useState<RecipeSource | 'all'>('all')
   const [query, setQuery] = useState('')
   const [sort, setSortState] = useState<RecipeSort>(loadSort)
@@ -79,7 +82,10 @@ export default function RecipesView({ userId }: { userId: string }) {
   if (recipes === undefined || staples === undefined) return null
 
   const live = recipes.filter((r) => r.deleted_at === null)
-  const shown = filterRecipes(live, category, source, query, sort)
+  const folders = recipeFolders(live)
+  const inFolder = folder === undefined ? live : live.filter((r) => folder === null || (r.folder ?? null) === folder)
+  const searching = folder === undefined && query.trim() !== ''
+  const shown = folder === undefined ? (searching ? filterRecipes(live, null, 'all', query, sort) : []) : filterRecipes(inFolder, null, source, query, sort)
   const setSort = (x: RecipeSort) => {
     setSortState(x)
     try {
@@ -88,8 +94,14 @@ export default function RecipesView({ userId }: { userId: string }) {
       /* private mode */
     }
   }
-  const sources = RECIPE_SOURCES.filter((x) => live.some((r) => r.category === category && r.source === x))
+  const go = (f: string | null | undefined) => {
+    setFolder(f)
+    setQuery('')
+    setSource('all')
+  }
+  const sources = RECIPE_SOURCES.filter((x) => inFolder.some((r) => r.source === x))
   const current = open ? live.find((r) => r.id === open) : undefined
+  const title = folder === null ? 'All recipes' : folder
 
   const remove = async (r: Recipe) => {
     setConfirmDelete(null)
@@ -97,52 +109,68 @@ export default function RecipesView({ userId }: { userId: string }) {
     const undo = await deleteRecipe(r)
     offerUndo(`Recipe deleted · ${r.name}`, r.id, undo)
   }
+  const search = (
+    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search recipes"
+      placeholder={folder === undefined ? 'Search all recipes' : `Search in ${title}`}
+      className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-base dark:border-zinc-700 dark:bg-zinc-900" />
+  )
+  const grid = shown.length === 0
+    ? <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
+    : (
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} sort={sort} onOpen={() => setOpen(r.id)} />)}
+      </ul>
+    )
 
   return (
     <div className="font-recipe flex flex-col gap-3">
-      <div role="tablist" aria-label="Recipe category" className="flex gap-4 border-b border-zinc-200 dark:border-zinc-800">
-        {RECIPE_CATEGORIES.map((c) => {
-          const n = live.filter((r) => r.category === c).length
-          return (
-            <button key={c} role="tab" aria-selected={category === c} onClick={() => setCategory(c)}
-              className={`-mb-px border-b-2 pb-2 text-sm font-semibold ${category === c ? 'border-zinc-900 text-zinc-900 dark:border-zinc-100 dark:text-zinc-100' : 'border-transparent text-zinc-500 dark:text-zinc-400'}`}>
-              {RECIPE_CATEGORY_LABEL[c]} <span className="font-normal text-zinc-400">{n}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ingredient" aria-label="Search recipes"
-        className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-base dark:border-zinc-700 dark:bg-zinc-900" />
-
-      {/* Source chips (decision 5 December 2026) instead of the protein chips; only sources that occur in this tab */}
-      <div className="flex items-center gap-2">
-        <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Source">
-          {sources.length > 0 && (['all', ...sources] as const).map((x) => (
-            <button key={x} onClick={() => setSource(x)} aria-pressed={source === x}
-              className={`shrink-0 rounded-full border px-3 py-1 text-sm font-medium ${source === x ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'}`}>
-              {x === 'all' ? 'All' : RECIPE_SOURCE_LABEL[x]}
-            </button>
-          ))}
-        </div>
-        <button onClick={() => setSort(sort === 'name' ? 'protein' : 'name')} aria-label={`Sorted by ${sort === 'name' ? 'name' : 'protein per kcal'}, change`}
-          className="shrink-0 pb-1 text-sm font-semibold text-accent-ink">
-          {sort === 'name' ? 'A–Z' : 'Protein/kcal'} ⇅
-        </button>
-      </div>
-
-      {shown.length === 0 ? (
-        <p className="card p-4 text-sm text-zinc-500 dark:text-zinc-400">{query || source !== 'all' ? 'No recipe matches.' : 'No recipes yet.'}</p>
+      {folder === undefined ? (
+        <>
+          {search}
+          {searching ? grid : (
+            <>
+              <button onClick={() => go(null)} className="flex items-center justify-between rounded-xl bg-white px-3.5 py-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_14px_rgb(0_0_0/0.04)] dark:bg-zinc-900">
+                <span className="text-[15px] font-bold">All recipes</span>
+                <span className="text-sm font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">{live.length} ›</span>
+              </button>
+              {folders.length > 0 && (
+                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" aria-label="Folders">
+                  {folders.map((f) => <FolderCard key={f.name} name={f.name} recipes={f.recipes} covers={covers} onOpen={() => go(f.name)} />)}
+                </ul>
+              )}
+            </>
+          )}
+        </>
       ) : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {shown.map((r) => <RecipeCard key={r.id} recipe={r} cover={covers?.get(r.id)} sort={sort} onOpen={() => setOpen(r.id)} />)}
-        </ul>
+        <>
+          <div className="flex items-center gap-2.5">
+            <button onClick={() => go(undefined)} aria-label="Back to folders" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-lg shadow-[inset_0_0_0_1px_rgb(228_228_231)] dark:bg-zinc-900 dark:shadow-[inset_0_0_0_1px_rgb(63_63_70)]">‹</button>
+            <h2 className="min-w-0 flex-1 truncate text-[22px] font-extrabold tracking-[-0.4px]">{title}</h2>
+            <span className="shrink-0 text-sm font-semibold text-zinc-500 dark:text-zinc-400">{inFolder.length} {inFolder.length === 1 ? 'recipe' : 'recipes'}</span>
+          </div>
+          {search}
+          <div className="flex items-center gap-2">
+            <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Source">
+              {sources.length > 1 && (['all', ...sources] as const).map((x) => (
+                <button key={x} onClick={() => setSource(x)} aria-pressed={source === x}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-sm font-medium ${source === x ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'}`}>
+                  {x === 'all' ? 'All' : RECIPE_SOURCE_LABEL[x]}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setSort(sort === 'name' ? 'protein' : 'name')} aria-label={`Sorted by ${sort === 'name' ? 'name' : 'protein per kcal'}, change`}
+              className="shrink-0 pb-1 text-sm font-semibold text-accent-ink">
+              {sort === 'name' ? 'A–Z' : 'Protein/kcal'} ⇅
+            </button>
+          </div>
+          {grid}
+        </>
       )}
 
-      <button onClick={() => setEdit(newRecipe(userId, category))} className="rounded-xl border border-zinc-200 bg-white py-3 text-sm font-semibold dark:border-zinc-700 dark:bg-zinc-900">+ New recipe</button>
+      <button onClick={() => setEdit({ ...newRecipe(userId, 'meal'), folder: folder ?? null })} className="rounded-xl border border-zinc-200 bg-white py-3 text-sm font-semibold dark:border-zinc-700 dark:bg-zinc-900">+ New recipe</button>
 
       {current && <RecipeDetail userId={userId} recipe={current} onClose={() => setOpen(null)} onEdit={() => setEdit(current)} onDelete={() => setConfirmDelete(current)} />}
-      {edit && <RecipeEditor recipe={edit} staples={staples.filter((s) => s.deleted_at === null)} onClose={() => setEdit(null)} />}
+      {edit && <RecipeEditor recipe={edit} folders={folders.map((f) => f.name)} staples={staples.filter((s) => s.deleted_at === null)} onClose={() => setEdit(null)} />}
       {confirmDelete && (
         <Sheet title="Delete recipe?" onClose={() => setConfirmDelete(null)}>
           <p className="text-sm text-zinc-600 dark:text-zinc-300">«{confirmDelete.name}» moves to the trash. Meals already logged stay as they are.</p>
@@ -156,6 +184,28 @@ export default function RecipesView({ userId }: { userId: string }) {
   )
 }
 
+/** Folder tile (mockup rezepte_ordner_mockup.png): up to four recipes as a mosaic, name and number of recipes. */
+function FolderCard({ name, recipes, covers, onOpen }: { name: string; recipes: Recipe[]; covers?: Map<string, FoodPhoto>; onOpen: () => void }) {
+  // Recipes with a photo first, so the tile shows as many photos as there are
+  const four = [...recipes].sort((a, b) => Number(!!covers?.get(b.id)) - Number(!!covers?.get(a.id))).slice(0, 4)
+  return (
+    <li>
+      <button onClick={onOpen} className="flex h-full w-full flex-col rounded-[18px] bg-white p-1.5 pb-2.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_14px_rgb(0_0_0/0.04)] dark:bg-zinc-900">
+        <span className="grid aspect-square w-full grid-cols-2 grid-rows-2 gap-[3px] overflow-hidden rounded-[13px]" aria-hidden="true">
+          {[0, 1, 2, 3].map((k) => {
+            const r = four[k]
+            const cover = r ? covers?.get(r.id) : undefined
+            if (cover) return <FoodPhotoImg key={k} photo={cover} alt="" className="h-full w-full" />
+            return <span key={k} className={`flex items-center justify-center ${r ? TONE[r.category] : 'bg-zinc-100 dark:bg-zinc-800'}`}>{r && <PlateIcon size={22} />}</span>
+          })}
+        </span>
+        <span className="mt-2 truncate px-1 text-[15px] font-bold tracking-[-0.2px]">{name}</span>
+        <span className="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">{recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}</span>
+      </button>
+    </li>
+  )
+}
+
 /** Soft tone per kind for recipes without a photo (variant C): sand for meals, rose for desserts, sage for snacks. */
 const TONE: Record<RecipeCategory, string> = {
   meal: 'bg-[#f4ece3] text-[#c9b8a4] dark:bg-[#2e2924] dark:text-[#7d6c5a]',
@@ -164,9 +214,9 @@ const TONE: Record<RecipeCategory, string> = {
 }
 
 /** Plate with knife and fork, a plain symbol for recipes without a photo. */
-function PlateIcon() {
+function PlateIcon({ size = 44 }: { size?: number }) {
   return (
-    <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="24" cy="24" r="15" strokeWidth="1.6" /><circle cx="24" cy="24" r="9.5" strokeWidth="1.2" />
       <path d="M5 9v10a3 3 0 0 0 3 3v17M8 9v9M11 9v10a3 3 0 0 1-3 3M41 9c-3 2-4 6-4 11h4v19" strokeWidth="1.6" />
     </svg>
@@ -403,8 +453,9 @@ function toDraft(i: RecipeItem): DraftItem {
 }
 
 /** New or changed recipe: name, kind, portions, ingredients (staples are computed, others by hand), steps. */
-function RecipeEditor({ recipe, staples, onClose }: { recipe: Recipe; staples: FoodItem[]; onClose: () => void }) {
+function RecipeEditor({ recipe, folders, staples, onClose }: { recipe: Recipe; folders: string[]; staples: FoodItem[]; onClose: () => void }) {
   const [r, setR] = useState<Recipe>(recipe)
+  const [newFolder, setNewFolder] = useState(false)
   const [items, setItems] = useState<DraftItem[]>(() => recipe.items.map(toDraft))
   const [stepsText, setStepsText] = useState(() => recipe.steps.map((s) => s.text).join('\n'))
   const [pick, setPick] = useState('')
@@ -444,7 +495,7 @@ function RecipeEditor({ recipe, staples, onClose }: { recipe: Recipe; staples: F
       const old = recipe.steps[k]
       return { text, timer_s: old && old.text === text ? old.timer_s : timerOf(text), items: [...text.matchAll(/\{(i\d+)\}/g)].map((m) => m[1]!) }
     })
-    await saveRecipe({ ...r, items: finalItems, steps })
+    await saveRecipe({ ...r, folder: r.folder?.trim() || null, items: finalItems, steps })
     onClose()
   }
 
@@ -474,6 +525,19 @@ function RecipeEditor({ recipe, staples, onClose }: { recipe: Recipe; staples: F
             {RECIPE_SOURCES.map((x) => <option key={x} value={x}>{RECIPE_SOURCE_LABEL[x]}</option>)}
           </select>
           <input aria-label="Account or link" placeholder="@account or link" value={r.source_ref ?? ''} onChange={(e) => setR({ ...r, source_ref: e.target.value || null })} className={field} />
+        </div>
+
+        {/* Folder (decision 6 December 2026): exactly one, tap again to remove; «+ New folder» names a new one */}
+        <div className="text-sm">
+          <div className="mb-1.5 font-semibold">Folder</div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Folder">
+            {[...new Set([...folders, ...(r.folder && !folders.includes(r.folder) && !newFolder ? [r.folder] : [])])].map((f) => (
+              <button key={f} role="radio" aria-checked={r.folder === f} onClick={() => { setNewFolder(false); setR({ ...r, folder: r.folder === f ? null : f }) }}
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${r.folder === f ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'text-zinc-700 shadow-[inset_0_0_0_1px_rgb(228_228_231)] dark:text-zinc-300 dark:shadow-[inset_0_0_0_1px_rgb(63_63_70)]'}`}>{f}</button>
+            ))}
+            {!newFolder && <button onClick={() => { setNewFolder(true); setR({ ...r, folder: null }) }} className="rounded-full px-3 py-1.5 text-sm font-semibold text-accent-ink shadow-[inset_0_0_0_1px_rgb(228_228_231)] dark:shadow-[inset_0_0_0_1px_rgb(63_63_70)]">+ New folder</button>}
+          </div>
+          {newFolder && <input autoFocus aria-label="New folder" placeholder="Folder name" maxLength={40} value={r.folder ?? ''} onChange={(e) => setR({ ...r, folder: e.target.value || null })} className={`${field} mt-2`} />}
         </div>
 
         <h3 className="mt-1 text-xs font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">Ingredients for {r.portions}</h3>

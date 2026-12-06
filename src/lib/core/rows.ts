@@ -250,6 +250,8 @@ export interface Recipe extends SyncColumns {
   source?: RecipeSource | null
   /** Account (e.g. @name) or link of the source */
   source_ref?: string | null
+  /** Folder of the recipe page (decision 6 December 2026: exactly one per recipe; null = only under «All recipes») */
+  folder?: string | null
 }
 
 export type RecipeSource = 'instagram' | 'own' | 'web' | 'other'

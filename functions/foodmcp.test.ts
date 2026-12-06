@@ -246,6 +246,10 @@ describe('food connector', () => {
     expect(preview).toContain('Rezept      Reis mit Hack')
     expect(stepWithNames('Mit {i1} würzen.', [{ id: 'i1', name: 'Rindshack bio 10 % (Coop)', qty: 250, unit: 'g', to_taste: false } as never])).toBe('Mit 250 g Rindshack bio würzen.')
     expect(preview).toContain('1 Packung · 250 g')
+    // Folder (6 December 2026): trimmed, shown in the preview
+    const foldered = buildRecipe({ name: 'X', category: 'snack', portions: 1, items: [{ name: 'A', quantity: 10, unit: 'g', kcal: 10, protein_g: 1 }], folder: ' Snacks ' }, [])
+    expect(foldered.folder).toBe('Snacks')
+    expect(recipePreviewText({ id: 'x', ...foldered }, true)).toContain('Ordner      Snacks')
     expect(preview).toContain('Pro Portion       493 kcal · 31 g Protein')
     expect(preview).toContain('1. 150 g Rice kochen. (Timer 15 min)')
     expect(preview).toContain('Speichern? (ja / ändern)')

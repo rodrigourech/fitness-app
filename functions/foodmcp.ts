@@ -52,7 +52,7 @@ Fixed procedure, never skip a step:
 4. Store only after the user confirms (ja, ok, passt): call confirm_meal with the preview token. On a change request, call preview_meal again.
 Never invent values for staples, never store without a preview and a confirmation. Only kcal and protein are tracked.
 Correcting a stored meal: preview_meal with replaces_entry_id (id from get_day); confirm_meal then replaces the old entry in one step. Never delete and add separately.
-Recipes (contents in German, the app UI stays English): list_recipes and get_recipe show the saved recipes. A new or changed recipe: preview_recipe (staples by id, other ingredients with kcal and protein for the whole amount and source estimate or label; steps reference ingredients as {i1}, {i2} in the given order), show the text unchanged, confirm_recipe after «ja». The server computes the values per portion. A recipe has an optional source (instagram, own, web, other) with source_ref for the account (@name) or link; set it when known, never write the source into the name.
+Recipes (contents in German, the app UI stays English): list_recipes and get_recipe show the saved recipes. A new or changed recipe: preview_recipe (staples by id, other ingredients with kcal and protein for the whole amount and source estimate or label; steps reference ingredients as {i1}, {i2} in the given order), show the text unchanged, confirm_recipe after «ja». The server computes the values per portion. A recipe has an optional source (instagram, own, web, other) with source_ref for the account (@name) or link; set it when known, never write the source into the name. Every recipe sits in exactly one folder (folder): pick a fitting existing folder from list_recipes when saving; create a new folder only when the user asks.
 Eating a recipe: log_recipe with recipe_id, portions_eaten (default 1) and optionally scale (e.g. 1.2 for 20 % more of everything), category and eaten_at; show the preview unchanged, confirm_meal after «ja». Cooking several portions: log_recipe with portions_cooked and one schedule element per portion (day and meal, or «fridge» when not planned yet). Fridge portions count only when eaten: list_fridge, then eat_from_fridge (preview, confirm_meal). delete_recipe, delete_staple and discard_fridge_item only after the user confirmed in the chat.
 Stock (kitchen): for a purchase (receipt, product photo or text) map the products to staples (new products: add_staple first), ignore non-food, then preview_stock_add, show the preview and confirm_stock_add after «ja». Saving a meal takes the staples off the stock automatically (oldest first) and reports what is left; cooking a recipe takes them once for all portions. adjust_stock corrects an amount or marks an item used up or discarded (after confirmation).
 ${TRAINING_INSTRUCTIONS}
@@ -358,6 +358,8 @@ interface RecipeRow {
   /** Source of the recipe (decision 5 December 2026, migration 0067) */
   source: RecipeSource | null
   source_ref: string | null
+  /** Folder of the recipe page (decision 6 December 2026, migration 0069): exactly one, null = only under «All recipes» */
+  folder: string | null
 }
 
 type RecipeSource = 'instagram' | 'own' | 'web' | 'other'
@@ -370,7 +372,7 @@ function sourceText(r: Pick<RecipeRow, 'source' | 'source_ref'>): string {
 
 const RECIPE_CATEGORY_DE = { meal: 'Hauptgericht', dessert: 'Dessert', snack: 'Snack' }
 const PROTEIN_DE: Record<string, string> = { beef: 'Rind', chicken: 'Poulet', pork: 'Schwein', fish: 'Fisch', veggie: 'Vegetarisch', mixed: 'Gemischt' }
-const RECIPE_COLUMNS = 'id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, source, source_ref'
+const RECIPE_COLUMNS = 'id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, source, source_ref, folder'
 
 function json<T>(v: unknown): T {
   return (typeof v === 'string' ? JSON.parse(v) : v) as T
@@ -380,7 +382,7 @@ function recipeRow(r: Record<string, unknown>): RecipeRow {
   return { id: String(r.id), name: String(r.name), category: r.category as RecipeRow['category'], protein_type: (r.protein_type as string) ?? null, portions: Number(r.portions),
     prep_min: r.prep_min === null || r.prep_min === undefined ? null : Number(r.prep_min), meal_prep: Boolean(r.meal_prep), keeps_days: Number(r.keeps_days ?? 3),
     notes: (r.notes as string) ?? null, items: json<RecipeItemRow[]>(r.items) ?? [], steps: json<RecipeRow['steps']>(r.steps) ?? [],
-    source: RECIPE_SOURCES.includes(r.source as RecipeSource) ? (r.source as RecipeSource) : null, source_ref: (r.source_ref as string) ?? null }
+    source: RECIPE_SOURCES.includes(r.source as RecipeSource) ? (r.source as RecipeSource) : null, source_ref: (r.source_ref as string) ?? null, folder: (r.folder as string) ?? null }
 }
 
 async function recipeById(sql: Sql, user: string, id: string): Promise<RecipeRow | null> {
@@ -421,7 +423,7 @@ export function scaledAmount(i: Pick<RecipeItemRow, 'qty' | 'unit' | 'to_taste'>
 
 function recipeLine(r: RecipeRow): string {
   const p = perPortion(r)
-  return `${r.id} · ${r.name} · ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.meal_prep ? ' (Meal prep)' : ''} · pro Portion ${num(p.kcal)} kcal · ${Math.round(p.protein)} g Protein${r.source ? ` · Quelle ${sourceText(r)}` : ''}`
+  return `${r.id} · ${r.name} · ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.meal_prep ? ' (Meal prep)' : ''} · pro Portion ${num(p.kcal)} kcal · ${Math.round(p.protein)} g Protein${r.source ? ` · Quelle ${sourceText(r)}` : ''}${r.folder ? ` · Ordner ${r.folder}` : ''}`
 }
 
 export function recipeText(r: RecipeRow): string {
@@ -443,6 +445,7 @@ export function recipePreviewText(r: RecipeRow, isNew: boolean): string {
     `Rezept      ${r.name}${isNew ? '' : ' (Änderung)'}`,
     `Art         ${RECIPE_CATEGORY_DE[r.category]}${r.protein_type ? ` · ${PROTEIN_DE[r.protein_type] ?? r.protein_type}` : ''} · ${r.portions} ${r.portions === 1 ? 'Portion' : 'Portionen'}${r.prep_min ? ` · ${r.prep_min} min` : ''}`,
     ...(r.source ? [`Quelle      ${sourceText(r)}`] : []),
+    ...(r.folder ? [`Ordner      ${r.folder}`] : []),
     `${pad('Zutat', 28)}${pad('Menge', 20)}${lpad('kcal', 6)}${lpad('Protein', 9)}  Quelle`,
     ...r.items.map((i) => `${pad(i.name, 28)}${pad(`${i.hint && !i.to_taste ? `${i.hint.n} ${i.hint.label} · ` : ''}${scaledAmount(i, 1)}`, 20)}${lpad(i.to_taste ? '' : num(Number(i.kcal)), 6)}${lpad(i.to_taste ? '' : `${round1(Number(i.protein_g))} g`, 9)}  ${i.to_taste ? '' : SOURCE_DE[i.source]}`),
     `Total             ${num(total.kcal)} kcal · ${Math.round(total.protein)} g Protein`,
@@ -546,7 +549,8 @@ export function buildRecipe(args: Args, list: Staple[]): Omit<RecipeRow, 'id'> {
   const ref = typeof args.source_ref === 'string' && args.source_ref.trim() ? args.source_ref.trim().slice(0, 300) : null
   return { name: nameArg, category, protein_type: protein, portions, prep_min: Number(args.prep_min) > 0 ? Math.round(Number(args.prep_min)) : null, meal_prep: Boolean(args.meal_prep ?? portions > 1),
     keeps_days: Number(args.keeps_days) > 0 ? Math.min(30, Math.round(Number(args.keeps_days))) : 3, notes: typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : null, items, steps,
-    source: (args.source as RecipeSource | null | undefined) ?? null, source_ref: args.source === null ? null : ref }
+    source: (args.source as RecipeSource | null | undefined) ?? null, source_ref: args.source === null ? null : ref,
+    folder: typeof args.folder === 'string' && args.folder.trim() ? args.folder.trim().slice(0, 40) : null }
 }
 
 export interface RecipePayload {
@@ -761,8 +765,8 @@ export const TOOLS = [
   { name: 'get_day', description: 'Entries and totals of a day (default today, Zurich time).', inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD' } } } },
   { name: 'delete_entry', description: 'Moves an entry to the trash.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
-    name: 'list_recipes', description: 'Saved recipes with values per portion and source. Filter by category (meal, dessert, snack), protein_type and source.',
-    inputSchema: { type: 'object', properties: { category: { type: 'string', enum: ['meal', 'dessert', 'snack'] }, protein_type: { type: 'string', enum: ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'] }, source: { type: 'string', enum: ['instagram', 'own', 'web', 'other'] } } },
+    name: 'list_recipes', description: 'Saved recipes with values per portion, source and folder, followed by the list of folders. Filter by category (meal, dessert, snack), protein_type, source and folder.',
+    inputSchema: { type: 'object', properties: { category: { type: 'string', enum: ['meal', 'dessert', 'snack'] }, protein_type: { type: 'string', enum: ['beef', 'chicken', 'pork', 'fish', 'veggie', 'mixed'] }, source: { type: 'string', enum: ['instagram', 'own', 'web', 'other'] }, folder: { type: 'string', description: 'Exact folder name' } } },
   },
   { name: 'get_recipe', description: 'A recipe with ingredients, amounts and steps (German).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
@@ -776,6 +780,7 @@ export const TOOLS = [
         portions: { type: 'number' }, prep_min: { type: 'number' }, meal_prep: { type: 'boolean' }, keeps_days: { type: 'number', description: 'Days in the fridge, default 3' }, notes: { type: 'string' },
         source: { type: ['string', 'null'], enum: ['instagram', 'own', 'web', 'other', null], description: 'Where the recipe comes from; omitted on a change keeps the stored source' },
         source_ref: { type: ['string', 'null'], description: 'Account (@name) or link of the source' },
+        folder: { type: ['string', 'null'], description: 'Exactly one folder of the recipe page (existing name from list_recipes; a new one only when the user asks); omitted on a change keeps the stored folder' },
         items: { type: 'array', items: { ...itemSchema, properties: { ...itemSchema.properties, unit_hint: { type: 'string', description: 'Grey count before the weight, e.g. «2 EL», «1 Becher», «3 Scheiben»' }, to_taste: { type: 'boolean' } }, required: [] } },
         steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, timer_s: { type: 'number' } }, required: ['text'] } },
       },
@@ -957,8 +962,10 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
     }
     case 'list_recipes': {
       const rows = (await sql(`select ${RECIPE_COLUMNS} from public.recipe where user_id = $1 and deleted_at is null order by name`, [user])).map(recipeRow)
-        .filter((r) => (!args.category || r.category === args.category) && (!args.protein_type || r.protein_type === args.protein_type) && (!args.source || r.source === args.source))
-      return { text: rows.map(recipeLine).join('\n') || 'Keine Rezepte.', data: rows.map((r) => ({ id: r.id, name: r.name })) }
+      const all = rows
+      const shown = all.filter((r) => (!args.category || r.category === args.category) && (!args.protein_type || r.protein_type === args.protein_type) && (!args.source || r.source === args.source) && (!args.folder || r.folder === args.folder))
+      const folders = [...new Set(all.map((r) => r.folder).filter((f): f is string => !!f))].sort((a, b) => a.localeCompare(b, 'de'))
+      return { text: `${shown.map(recipeLine).join('\n') || 'Keine Rezepte.'}${folders.length ? `\n\nOrdner: ${folders.join(', ')}` : ''}`, data: shown.map((r) => ({ id: r.id, name: r.name, folder: r.folder })) }
     }
     case 'get_recipe': {
       const r = await recipeById(sql, user, String(args.id ?? ''))
@@ -975,6 +982,7 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
         isNew = false
         // A change without source keeps the stored source
         if (args.source === undefined) { recipe.source = old.source; if (args.source_ref === undefined) recipe.source_ref = old.source_ref }
+        if (args.folder === undefined) recipe.folder = old.folder
       }
       const payload: RecipePayload = { createdAt: now.getTime(), kind: 'recipe', id, isNew, recipe }
       const token = await signToken(key, payload)
@@ -985,13 +993,13 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
       if (!p || p.kind !== 'recipe') throw new Error('Invalid or expired preview; call preview_recipe again.')
       const r = p.recipe
       const ts = now.toISOString()
-      const values = [r.name, r.category, r.protein_type, r.portions, r.prep_min, r.meal_prep, r.keeps_days, r.notes, JSON.stringify(r.items), JSON.stringify(r.steps), ts, r.source ?? null, r.source_ref ?? null]
+      const values = [r.name, r.category, r.protein_type, r.portions, r.prep_min, r.meal_prep, r.keeps_days, r.notes, JSON.stringify(r.items), JSON.stringify(r.steps), ts, r.source ?? null, r.source_ref ?? null, r.folder ?? null]
       if (p.isNew) {
         // The id is fixed in the preview, so a preview confirmed twice is stored once
-        const rows = await sql('insert into public.recipe (id, user_id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, created_at, updated_at, source, source_ref) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$13,$14,$15) on conflict (id) do nothing returning id', [p.id, user, ...values])
+        const rows = await sql('insert into public.recipe (id, user_id, name, category, protein_type, portions, prep_min, meal_prep, keeps_days, notes, items, steps, created_at, updated_at, source, source_ref, folder) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$13,$14,$15,$16) on conflict (id) do nothing returning id', [p.id, user, ...values])
         if (!rows.length) return { text: 'Bereits gespeichert.' }
       } else {
-        const rows = await sql('update public.recipe set name = $3, category = $4, protein_type = $5, portions = $6, prep_min = $7, meal_prep = $8, keeps_days = $9, notes = $10, items = $11::jsonb, steps = $12::jsonb, updated_at = $13, source = $14, source_ref = $15 where id = $1 and user_id = $2 and deleted_at is null returning id', [p.id, user, ...values])
+        const rows = await sql('update public.recipe set name = $3, category = $4, protein_type = $5, portions = $6, prep_min = $7, meal_prep = $8, keeps_days = $9, notes = $10, items = $11::jsonb, steps = $12::jsonb, updated_at = $13, source = $14, source_ref = $15, folder = $16 where id = $1 and user_id = $2 and deleted_at is null returning id', [p.id, user, ...values])
         if (!rows.length) throw new Error('Recipe not found.')
       }
       const pp = perPortion({ id: p.id, ...r })

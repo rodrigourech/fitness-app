@@ -258,7 +258,7 @@ export async function putInFridge(userId: string, recipe: Recipe, portions: numb
 export function newRecipe(userId: string, category: RecipeCategory = 'meal'): Recipe {
   const ts = new Date().toISOString()
   return { id: crypto.randomUUID(), user_id: userId, created_at: ts, updated_at: ts, deleted_at: null, name: '', lang: 'de', category,
-    protein_type: category === 'meal' ? 'mixed' : null, portions: 1, prep_min: null, meal_prep: false, keeps_days: 3, notes: null, items: [], steps: [], source: null, source_ref: null }
+    protein_type: category === 'meal' ? 'mixed' : null, portions: 1, prep_min: null, meal_prep: false, keeps_days: 3, notes: null, items: [], steps: [], source: null, source_ref: null, folder: null }
 }
 
 export async function saveRecipe(recipe: Recipe): Promise<void> {
@@ -294,13 +294,39 @@ export function recipeFromEntry(userId: string, entry: { title: string; items: F
  * Search and filter of the recipe list (decision 5 December 2026): the protein filter is gone; the search finds the
  * name and the ingredients («Skyr», «Poulet»); the source chips filter by where the recipe comes from.
  */
-export function filterRecipes(recipes: Recipe[], category: RecipeCategory, source: RecipeSource | 'all', query: string, sort: RecipeSort = 'name'): Recipe[] {
+/**
+ * Recipes for a list: a folder (null = all recipes), a source, a search over the name and the ingredients, sorted by
+ * name or by protein per kcal. The search runs over the given recipes; the folder overview passes all of them.
+ */
+export function filterRecipes(recipes: Recipe[], folder: string | null, source: RecipeSource | 'all', query: string, sort: RecipeSort = 'name'): Recipe[] {
   const q = query.trim().toLowerCase()
   return recipes
-    .filter((r) => r.deleted_at === null && r.category === category)
+    .filter((r) => r.deleted_at === null && (folder === null || (r.folder ?? null) === folder))
     .filter((r) => source === 'all' || (r.source ?? null) === source)
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.items.some((i) => i.name.toLowerCase().includes(q)))
     .sort((a, b) => (sort === 'protein' ? proteinPer100(b) - proteinPer100(a) : 0) || a.name.localeCompare(b.name, 'de'))
+}
+
+/** Order of the folders proposed on 6 December 2026; other folders follow by size, then by name. */
+export const FOLDER_ORDER = ['Hackfleisch', 'Poulet', 'Pizza & Blech', 'Tiramisu', 'Frühstück', 'Backen', 'Snacks']
+
+export interface RecipeFolder {
+  name: string
+  recipes: Recipe[]
+}
+
+/** The folders of the recipe page with their recipes (A–Z); recipes without a folder are only under «All recipes». */
+export function recipeFolders(recipes: Recipe[]): RecipeFolder[] {
+  const map = new Map<string, Recipe[]>()
+  for (const r of recipes) {
+    const f = r.folder?.trim()
+    if (r.deleted_at !== null || !f) continue
+    map.set(f, [...(map.get(f) ?? []), r])
+  }
+  const rank = (n: string) => { const i = FOLDER_ORDER.indexOf(n); return i < 0 ? FOLDER_ORDER.length : i }
+  return [...map.entries()]
+    .map(([name, rs]) => ({ name, recipes: rs.sort((a, b) => a.name.localeCompare(b.name, 'de')) }))
+    .sort((a, b) => rank(a.name) - rank(b.name) || b.recipes.length - a.recipes.length || a.name.localeCompare(b.name, 'de'))
 }
 
 /** Time of a planned slot (re-exported for the planning sheet). */
