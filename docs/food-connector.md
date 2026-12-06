@@ -1,6 +1,6 @@
 # **Food-Connector**
 
-Stand 5. Dezember 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»). Seit Migration 0065 (Version 1.5.0) darf er Vorlagen und Übungen ändern, immer mit Vorschau und Bestätigung; Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt (Abschnitt «Plan ändern»).
+Stand 6. Dezember 2026. Claude erfasst Mahlzeiten über einen eigenen kleinen MCP-Server (Neon Function `foodmcp`, Code in `functions/foodmcp.ts`). Er darf nur die Tabellen `food_item` und `food_entry` sowie seit Migration 0052 `recipe`, `fridge_item`, `inventory_item` und `inventory_move` lesen und schreiben. Seit Migration 0062 liest er zusätzlich Training, Vorlagen, Übungen, Körpergewicht und einige Einstellungen, ohne Schreibrecht (Abschnitt «Training lesen»). Seit Migration 0065 (Version 1.5.0) darf er Vorlagen und Übungen ändern, immer mit Vorschau und Bestätigung; Trainings, Sätze, Körpergewicht und Einstellungen bleiben schreibgeschützt (Abschnitt «Plan ändern»).
 
 ## **Ablauf in Claude**
 
@@ -150,4 +150,11 @@ Auftrag Rodrigo vom 5. Dezember 2026 (Projekt-Doc claude/auftrag-rezepte.md) und
 - Neues Lese-Werkzeug `body_measurements` (Taille, Körperfett, Zeitraum wie body_weight); food_connector hat auf body_measurement nur SELECT
 
 Ablauf beim Ausrollen: Migration 0067 auf production (5. Dezember 2026 durch Claude, geprüft), danach `git pull` und `neon deploy` im App-Ordner; die neuen Werkzeuge erscheinen in neuen Chats.
+
+## **Rezeptordner (6. Dezember 2026)**
+
+- preview_recipe und confirm_recipe kennen folder (ein Ordner pro Rezept, bis 40 Zeichen); ohne Angabe behält eine Änderung den bisherigen Ordner
+- list_recipes zeigt den Ordner je Rezept, filtert mit folder und listet am Ende alle Ordner; get_recipe und die Vorschau zeigen «Ordner»
+- Instruktion: beim Speichern einen passenden bestehenden Ordner setzen, einen neuen nur auf Wunsch
+- Migration 0069; wirkt nach `neon deploy`
 

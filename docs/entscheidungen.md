@@ -392,3 +392,10 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Check-in und Rezeptseite in einem Deploy (Antwort Rodrigo «Ja, zusammen»)
 - Rezeptseite in zwei Releases: zuerst Quelle und Vorrat, danach das neue Layout nach Mockup-Freigabe
 - Release 2: Mengen stehen nur in Tabellen (Zutatenliste und kleine Tabelle unter jedem Schritt), nicht hervorgehoben im Schritttext (Rodrigo: «tabellarisch»); Sortierung der Liste nach Name oder Protein pro kcal; Kochmodus ohne Listenansicht
+
+## **6. Dezember 2026 (Rezeptordner)**
+
+- Rezepte in Ordnern, genau ein Ordner pro Rezept (Rodrigo: Mehrfachzuordnung «schlecht»); Tiramisu Oats in «Tiramisu»
+- «All» ist keine Ordner-Kachel, sondern eine eigene Zeile «All recipes» über den Ordnern
+- Ordner sind freier Text in recipe.folder, keine eigene Tabelle; neue Ordner im Editor oder auf Wunsch über den Connector
+

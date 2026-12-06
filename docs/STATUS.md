@@ -2,7 +2,7 @@
 
 Zentrale Übergabe für alle KI-Agenten und Sitzungen. Zuerst CLAUDE.md lesen (Regeln, Stack, Konventionen), dann docs/UEBERGABE.md (Einstieg für neue Chats, offene Punkte fürs nächste Release), dann diese Datei. Am Ende jeder Sitzung hier nachführen: Stand, offene Punkte, neue Hinweise. Entscheidungen gehören zusätzlich nach docs/entscheidungen.md.
 
-Letzte Aktualisierung 5. Dezember 2026
+Letzte Aktualisierung 6. Dezember 2026
 
 ## Orte
 
@@ -14,6 +14,7 @@ Letzte Aktualisierung 5. Dezember 2026
 
 ## Stand
 
+- 6. Dezember: Rezeptordner live («Auftrag Rezeptordner», Projekt-Doc claude/auftrag-rezeptordner.md, Mockup rezepte_ordner_mockup.png). Rezeptseite öffnet mit Suche über alle Rezepte, Zeile «All recipes» und Ordnerkacheln (Mosaik aus bis zu vier Rezepten); Ordner geöffnet mit Raster, Sortierung und Quellen-Chips (nur bei mehr als einer Quelle); Tabs Meals, Desserts, Snacks entfallen. Genau ein Ordner pro Rezept (recipe.folder), im Editor als Auswahl mit «+ New folder». Reihenfolge fest Hackfleisch, Poulet, Pizza & Blech, Tiramisu, Frühstück, Backen, Snacks, weitere nach Grösse. Connector: folder in preview_recipe, confirm_recipe, get_recipe, list_recipes (Filter und Ordnerliste). Migration 0069 auf production (33 Rezepte in 7 Ordnern, Quellen der sechs neuen Rezepte), Schema Cache aktualisiert, danach gepusht. 281 Tests, Lint, Build, Harness 390 px. Offen: `neon deploy` durch Rodrigo
 - 5. Dezember (Nacht): Migration 0068 auf production: Schritte aller 24 Rezepte mit Schritten gekürzt, eine Handlung pro Schritt, Zutaten nur als Platzhalter (Freigabe Rodrigo «Ja, direkt speichern»). Neues Rezept «Tiramisu Overnight Oats» (Dessert, 2 Portionen, 424 kcal, 33 g Protein) über den Connector gespeichert; Quelle Web mit Link per SQL gesetzt. Connector: Schritte im Chat zeigen «Menge Name» (stepWithNames), wirkt nach dem nächsten `neon deploy`
 - 5. Dezember (Nacht, Variante C gewählt): Rezeptliste wieder als Raster, weisse Karten auf hellgrauem Grund, quadratisches Foto; ohne Foto ein ruhiger Ton je Art (Sand Meals, Rosé Desserts, Salbei Snacks) mit Tellersymbol, keine Initialen; Meal Prep oben rechts, Quelle unten links auf dem Bild. Schrift Manrope (gebündelt über @fontsource-variable/manrope, nur latin und latin-ext, offline im Precache) nur auf Rezeptseiten, Detail und Kochmodus (Utility font-recipe). Kochmodus-Schritt in normaler Grösse
 - 5. Dezember (Nacht, Nachtrag Rodrigo): Rezeptliste statt Fotoraster als Liste mit kleinem Bild (wie Paprika oder Mela), ohne Foto eine helle Farbkachel mit Initialen (Farbe fest pro Name); Quelle Instagram in den Farben der Instagram-App, im Detail ebenso; Schrift in Schritten und Kochmodus kleiner (Detail 14 px, Kochmodus 18 px), Schritte mit mehreren Sätzen als nummerierte Unterpunkte (stepSentences, StepText.tsx). 281 Tests, Build, Harness 390 px
