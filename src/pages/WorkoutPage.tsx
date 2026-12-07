@@ -26,6 +26,9 @@ import ProgressionSheet from '../components/ProgressionSheet'
 import { goalState, prefillSource, repsOf, decidingIndexes } from '../lib/goal'
 import { displayWeight, increaseMarks, recommendations, warmUpWeight, type Recommendation } from '../lib/topset'
 import { DEFAULT_TRAINING_SHARES, getTrainingShares, type TrainingShares } from '../lib/settings'
+import { activeInjuries, affectingInjury, doAsRehab, injuryTitle, rehabState, skipForInjury, watchingInjury, type RehabAdvice } from '../lib/injury'
+import { dayKey } from '../lib/core/analytics'
+import type { Injury } from '../lib/db'
 import {
   addExerciseToWorkout,
   addSet,
@@ -84,6 +87,12 @@ interface ExerciseBlock {
   switchTo: string | null
   /** Planned exercise while its alternative is trained */
   originalName: string | null
+  /** Active injury that affects this exercise (decision 7 December 2026) */
+  injured: Injury | null
+  /** Injury this exercise is done as rehab for, with the rehab recommendation for affected exercises */
+  rehab: { injury: Injury; advice: RehabAdvice | null } | null
+  /** Injury that lists this exercise with a hint only */
+  watch: Injury | null
 }
 
 /** Work sets of the performance the weights come from (own jumps below Min are skipped, decision 19 November 2026). */
@@ -101,10 +110,18 @@ async function loadBlocks(workoutId: string, templateId: string | null): Promise
   const byId = new Map(exercises.map((e) => [e.id, e]))
   const active = wes.filter((we) => we.deleted_at === null).sort((a, b) => a.position - b.position)
   const allSets = await db.workout_set.where('workout_exercise_id').anyOf(active.map((we) => we.id)).toArray()
+  const injuries = await activeInjuries()
+  const allInjuries = await db.injury.toArray()
+  const today = dayKey(new Date())
   return Promise.all(
     active.map(async (we) => {
       const exercise = byId.get(we.exercise_id)
-      // Previous and progression use the last performances of this exercise in any workout
+      const injured = affectingInjury(we.exercise_id, injuries, byId) ?? null
+      const rehabInjury = we.rehab_injury_id ? allInjuries.find((i) => i.id === we.rehab_injury_id) ?? null : null
+      const rehab = rehabInjury && exercise
+        ? { injury: rehabInjury, state: affectingInjury(we.exercise_id, [rehabInjury], byId) ? await rehabState(exercise, rehabInjury, byId, today, workoutId) : null }
+        : null
+      // Previous and progression use the last performances of this exercise in any workout; rehab shows its own last time
       const sessions = await recentTrainingSessions(we.exercise_id, undefined, workoutId)
       // Warm-up set W first, then the work sets (decision 18 October 2026)
       const sets = allSets.filter((s) => s.workout_exercise_id === we.id && s.deleted_at === null)
@@ -125,14 +142,17 @@ async function loadBlocks(workoutId: string, templateId: string | null): Promise
         weightStep: eff?.weightStep ?? null,
         trackingType: eff?.trackingType ?? 'weight_reps',
         sets,
-        previous: sessions[0]?.sets ?? [],
-        repsHint: await repsHintSets(we.exercise_id, workoutId, eff, targets),
+        previous: rehab ? rehab.state?.sessions[0]?.sets ?? [] : sessions[0]?.sets ?? [],
+        repsHint: rehab ? rehab.state?.sessions[0]?.sets ?? [] : await repsHintSets(we.exercise_id, workoutId, eff, targets),
         links: exercise ? await linksFor(exercise) : [],
         best: await bestBefore(we.exercise_id, workoutId),
         advice: eff?.trackingType === 'weight_reps' ? progressionAdvice(sessions, targets, eff.isUnilateral, sets.filter((s) => s.set_type === 'working').length, eff.topSet) : null,
         targets,
         switchTo: switchTarget ? displayName(switchTarget, byId) : null,
         originalName: original ? displayName(original, byId) : null,
+        injured,
+        rehab: rehab ? { injury: rehab.injury, advice: rehab.state?.advice ?? null } : null,
+        watch: watchingInjury(we.exercise_id, injuries, byId) ?? null,
       }
     }),
   )
@@ -234,6 +254,8 @@ export default function WorkoutPage({ workout, onReauth, onMinimize, onFinished 
           </div>
         </div>
       </header>
+
+      <InjuryBanner />
 
       {blocks === undefined ? (
         <p className="text-zinc-500">Loading …</p>
@@ -367,7 +389,9 @@ interface CardProps {
 }
 
 function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle }: CardProps) {
-  const { we, exercise, name, variant, topSet, weightStep, sets, previous, repsHint, links, best, advice, targets, switchTo, originalName } = block
+  const { we, exercise, name, variant, topSet, weightStep, sets, previous, repsHint, links, best, targets, switchTo, originalName, injured, rehab, watch } = block
+  // Rehab (decision 7 December 2026): no progression, no records, no Rec. kg; pain per set instead
+  const advice = rehab ? null : block.advice
   const eff = exercise
     ? effective(exercise, byId)
     : { trackingType: 'weight_reps', bodyweight: false, isUnilateral: false, equipment: null as string | null, floor: null, seat: null, footPosition: null, setupNote: null, focusMuscles: [] as string[], focusCue: null, instructions: null, restS: null }
@@ -384,12 +408,22 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
     </span>
   ) : null
   const skipped = !!we.skipped_at
+  const injurySkip = skipped && we.skip_reason === 'injury'
+  // A tap or swipe brings an exercise skipped for an injury back as rehab (decision 7 December 2026)
+  const restore = () => (injurySkip && injured ? doAsRehab(we, injured) : unskipExercise(we))
+  const tags = (
+    <>
+      {injured && !rehab && <Tag tone="red">INJURED</Tag>}
+      {rehab && <Tag tone="amber">REHAB</Tag>}
+      {watch && !injured && !rehab && <Tag tone="zinc">WATCH</Tag>}
+    </>
+  )
   // Swipe left skips (only while no set is done), swipe right restores a skipped exercise (decision 5 November 2026)
   const swipe = useSwipeX(
     (direction) => {
       onToggle(undefined)
-      if (direction === 'left') void skipExercise(we).catch(() => undefined)
-      else void unskipExercise(we)
+      if (direction === 'left') void (rehab && injured ? skipForInjury(we) : skipExercise(we)).catch(() => undefined)
+      else void restore()
     },
     { left: !skipped && !anyDone, right: skipped },
   )
@@ -430,13 +464,20 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
       <section className="card flex items-center justify-between gap-3 bg-zinc-50 p-3 dark:bg-zinc-900/60">
         <span className="min-w-0">
           <span className="block truncate font-semibold text-zinc-400 line-through decoration-zinc-400 dark:text-zinc-500">{name}</span>
-          <span className="block text-xs text-zinc-500 dark:text-zinc-400">Skipped · swipe right to restore</span>
+          <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">
+            {injurySkip ? <>{tags} Skipped · injury {injured ? injuryTitle(injured).toLowerCase() : ''}</> : 'Skipped · swipe right to restore'}
+          </span>
         </span>
         <button
-          onClick={() => void unskipExercise(we)}
-          className="shrink-0 rounded-full border border-zinc-300 px-3 py-1.5 text-sm font-semibold text-zinc-700 dark:border-zinc-600 dark:text-zinc-200"
+          onClick={() => {
+            onToggle(true)
+            void restore()
+          }}
+          className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-semibold ${injurySkip && injured
+            ? 'border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-200'
+            : 'border-zinc-300 text-zinc-700 dark:border-zinc-600 dark:text-zinc-200'}`}
         >
-          Restore
+          {injurySkip && injured ? 'Do as rehab' : 'Restore'}
         </button>
       </section>,
     )
@@ -460,6 +501,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
             {name}
             {variant && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {variant}</span>}
             {!done && extraTag}
+            {tags}
           </span>
           <span className={`block truncate text-sm tabular-nums ${done ? 'text-emerald-700 dark:text-emerald-300' : 'text-zinc-500 dark:text-zinc-400'}`}>
             {done
@@ -492,9 +534,13 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
   const warmPlan = warmUpPlan(eff.equipment, shares)
   const warmKg = tt === 'weight_reps' ? warmUpWeight(current, warmPlan.share, weightStep) : null
   // The column only appears when it has something to say (warm-up set or top set)
-  const showRec = tt === 'weight_reps' && !eff.bodyweight && (sets.some((s) => s.set_type === 'warmup') || recs.some((r) => r !== null))
-  const cols =
-    tt === 'duration'
+  const showRec = !rehab && tt === 'weight_reps' && !eff.bodyweight && (sets.some((s) => s.set_type === 'warmup') || recs.some((r) => r !== null))
+  const cols = rehab
+    ? tt === 'duration' ? 'grid-cols-[1.75rem_1fr_5rem_3.25rem_2.75rem]'
+      : tt === 'distance_duration' ? 'grid-cols-[1.75rem_1fr_3rem_3.5rem_3.5rem_3rem_2.5rem]'
+      : eff.bodyweight ? eff.isUnilateral ? 'grid-cols-[1.75rem_1fr_3.25rem_3.25rem_3rem_2.5rem]' : 'grid-cols-[1.75rem_1fr_4.5rem_3.25rem_2.75rem]'
+      : eff.isUnilateral ? 'grid-cols-[1.75rem_1fr_3.25rem_2.75rem_2.75rem_3rem_2.5rem]' : 'grid-cols-[1.75rem_1fr_4rem_3.25rem_3.25rem_2.5rem]'
+    : tt === 'duration'
       ? 'grid-cols-[1.75rem_1fr_6rem_2.75rem]'
       : tt === 'distance_duration'
         ? 'grid-cols-[1.75rem_1fr_3.25rem_4rem_4rem_2.5rem]'
@@ -505,7 +551,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
           : showRec ? 'grid-cols-[1.75rem_1fr_3rem_4rem_3.25rem_2.5rem]' : 'grid-cols-[1.75rem_1fr_4.5rem_3.75rem_2.75rem]'
 
   return wrap(
-    <section className={`card p-3 ${extra ? extraTone : ''}`}>
+    <section className={`card p-3 ${rehab ? 'border-amber-300 dark:border-amber-800' : extra ? extraTone : ''}`}>
       {/* Head (decision 20 November 2026): the name opens the exercise, a tap anywhere else in the head collapses the
           card; no › and no collapse arrow. The rep range sits small right of the name */}
       <div onClick={() => onToggle(false)} className="cursor-pointer">
@@ -514,12 +560,20 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
         <div className="min-w-0">
           <h2 className="font-semibold">
             {/* Only the name itself opens the exercise; the range stays with the last word so it never wraps alone */}
-            <NameWithRange name={name} range={tt === 'weight_reps' ? `${targets.minimum}–${targets.target}` : null}
+            <NameWithRange name={name} range={tt === 'weight_reps' && !rehab ? `${targets.minimum}–${targets.target}` : null}
               onOpen={() => onOpen(we.exercise_id)} />
             {extraTag}
+            {tags}
           </h2>
           {variant && <p className="text-sm text-zinc-700 dark:text-zinc-300">{variant}</p>}
           {originalName && <p className="text-xs text-zinc-500 dark:text-zinc-400">Alternative for {originalName}</p>}
+          {rehab && (
+            <p className="text-xs text-amber-800 dark:text-amber-200">
+              Rehab {injuryTitle(rehab.injury).toLowerCase()} · pain limit {rehab.injury.pain_limit}
+              {rehab.advice && <> · {rehab.advice.weight !== null ? `${displayWeight(rehab.advice.weight, weightStep)} kg (${rehab.advice.reason})` : rehab.advice.reason.toLowerCase()}</>}
+            </p>
+          )}
+          {watch && !injured && !rehab && <p className="text-xs text-zinc-500 dark:text-zinc-400">Careful: listed with the {injuryTitle(watch).toLowerCase()} injury</p>}
         </div>
         <button onClick={(e) => { e.stopPropagation(); onToggle(false) }} aria-label="Collapse" aria-expanded={true} className="sr-only">
           Collapse
@@ -527,7 +581,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
         </div>
         <span className="flex shrink-0 cursor-default items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           {/* Switch to the alternative and back while no set is done (decision 22 October 2026) */}
-          {switchTo && !sets.some((s) => s.completed_at !== null) && (
+          {switchTo && !rehab && !sets.some((s) => s.completed_at !== null) && (
             <button
               onClick={() => void switchExercise(we)}
               aria-label={`Switch to ${switchTo}`}
@@ -543,7 +597,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
               <span aria-hidden="true">⇄</span>
             </button>
           )}
-          {tt === 'weight_reps' && <ProgressButton state={progress} stage={eff.bodyweight} onClick={() => setProgressOpen(true)} />}
+          {tt === 'weight_reps' && !rehab && <ProgressButton state={progress} stage={eff.bodyweight} onClick={() => setProgressOpen(true)} />}
           <InfoButton setup={eff.setupNote} steps={eff.instructions} cue={eff.focusCue} links={links} onEdit={() => onOpen(we.exercise_id)} />
         </span>
       </div>
@@ -568,7 +622,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
           <>
             {!eff.bodyweight && <span className="text-center">kg</span>}
             {/* Max reps for the next weight in the column head (decision 9 November 2026, design E2) */}
-            {eff.isUnilateral ? (
+            {rehab ? (eff.isUnilateral ? <><span className="text-center">L</span><span className="text-center">R</span></> : <span className="text-center">Reps</span>) : eff.isUnilateral ? (
               <>
                 <MaxReps label="L" n={targets.target} />
                 <MaxReps label="R" n={targets.target} />
@@ -578,6 +632,7 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
             )}
           </>
         )}
+        {rehab && <span className="text-center">Pain</span>}
         <span />
 
         {sets.map((s) => {
@@ -593,16 +648,17 @@ function ExerciseCard({ block, index, byId, shares, onOpen, open, done, onToggle
               rec={rec}
               mark={!warm && (marks[workingNo - 1] ?? false)}
               previous={compactPrevious(prev, tt, eff.isUnilateral)}
-              hint={warm ? undefined : hintOf(hintWorking[workingNo - 1] ?? hintWorking.at(-1))}
+              hint={warm ? undefined : hintOf(hintWorking[workingNo - 1] ?? hintWorking.at(-1)) ?? (rehab?.advice?.reps ? { reps: rehab.advice.reps, left: rehab.advice.reps, right: rehab.advice.reps } : undefined)}
               trackingType={tt}
               bodyweight={eff.bodyweight}
               unilateral={eff.isUnilateral}
               restSeconds={we.rest_s ?? eff.restS}
               minimum={tt === 'weight_reps' && !warm ? targets.minimum : null}
               warmUp={warmPlan}
-              good={!warm && decidingNow.has(workingNo - 1) && s.completed_at !== null && (repsOf(s, eff.isUnilateral) ?? 0) >= targets.target}
-              deciding={!warm && decidingNow.has(workingNo - 1)}
-              records={recordsOf(s, best)}
+              good={!rehab && !warm && decidingNow.has(workingNo - 1) && s.completed_at !== null && (repsOf(s, eff.isUnilateral) ?? 0) >= targets.target}
+              deciding={!rehab && !warm && decidingNow.has(workingNo - 1)}
+              records={rehab ? [] : recordsOf(s, best)}
+              painLimit={rehab ? rehab.injury.pain_limit : null}
             />
           )
         })}
@@ -857,12 +913,15 @@ interface SetRowProps {
   deciding?: boolean
   /** Reps of the same set last time: grey in the empty reps field, taken over by ✓ */
   hint?: RepsHint
+  /** Rehab set (decision 7 December 2026): pain 0 to 10 is mandatory; values above the limit show red */
+  painLimit?: number | null
 }
 
-function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = false, unilateral, restSeconds, minimum, records, good, warmUp, deciding = false, hint }: SetRowProps) {
+function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = false, unilateral, restSeconds, minimum, records, good, warmUp, deciding = false, hint, painLimit = null }: SetRowProps) {
   const done = set.completed_at !== null
+  const rehab = painLimit !== null
   // Short hint when ✓ is tapped on empty reps without a value from last time (decision 19 November 2026)
-  const [needReps, setNeedReps] = useState(false)
+  const [needReps, setNeedReps] = useState<false | 'reps' | 'pain'>(false)
   useEffect(() => {
     if (!needReps) return
     const t = setTimeout(() => setNeedReps(false), 2500)
@@ -895,6 +954,11 @@ function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = fa
   }
 
   async function toggle() {
+    // Rehab: pain is mandatory before a work set counts as done (decision 7 December 2026)
+    if (rehab && set.completed_at === null && set.set_type === 'working' && ((await db.workout_set.get(set.id)) ?? set).pain == null) {
+      setNeedReps('pain')
+      return
+    }
     // An empty warm-up weight takes the recommendation when the set is checked
     if (set.completed_at === null && set.weight === null && rec?.kind === 'warm') await updateSet(set, { weight: rec.kg })
     // Empty warm-up reps take the lower value of the hint 6–7
@@ -911,7 +975,7 @@ function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = fa
         ? { reps_left: cur.reps_left ?? hint?.left ?? null, reps_right: cur.reps_right ?? hint?.right ?? null }
         : { reps: cur.reps ?? hint?.reps ?? null }
       if (Object.values(patch).some((v) => v === null)) {
-        setNeedReps(true)
+        setNeedReps('reps')
         return
       }
       if (unilateral ? cur.reps_left === null || cur.reps_right === null : cur.reps === null) await updateSet(set, patch)
@@ -993,6 +1057,7 @@ function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = fa
           )}
         </>
       )}
+      {rehab && (warm ? <span /> : <PainSelect value={set.pain ?? null} limit={painLimit} onChange={(pain) => void updateSet(set, { pain })} />)}
       <button
         aria-label={done ? 'Mark set as not done' : 'Mark set as done'}
         aria-pressed={done}
@@ -1005,7 +1070,7 @@ function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = fa
       </button>
       {needReps && (
         <span role="status" className="col-span-full pt-0.5 text-right text-xs font-medium text-orange-700 dark:text-orange-300">
-          Enter reps first
+          {needReps === 'pain' ? 'Enter pain first (0–10)' : 'Enter reps first'}
         </span>
       )}
       </div>
@@ -1013,3 +1078,39 @@ function SetRow({ set, label, rec, mark, previous, trackingType, bodyweight = fa
   )
 }
 
+
+function Tag({ tone, children }: { tone: 'red' | 'amber' | 'zinc'; children: ReactNode }) {
+  const cls = tone === 'red' ? 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200'
+    : tone === 'amber' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'
+    : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+  return <span className={`ml-1.5 rounded-md px-1.5 py-0.5 align-[2px] text-[10px] font-bold tracking-wide ${cls}`}>{children}</span>
+}
+
+/** Pain 0 to 10 of a rehab set as a quick select (decision 7 December 2026): dashed while empty, red above the limit. */
+function PainSelect({ value, limit, onChange }: { value: number | null; limit: number; onChange: (pain: number) => void }) {
+  const tone = value === null ? 'border-dashed border-zinc-400 text-zinc-400'
+    : value > limit ? 'border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+    : 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+  return (
+    <select aria-label="Pain 0 to 10" value={value ?? ''} onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))}
+      className={`h-10 w-full appearance-none rounded-md border bg-transparent text-center text-sm font-semibold tabular-nums ${tone}`}>
+      <option value="" disabled>–</option>
+      {Array.from({ length: 11 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+    </select>
+  )
+}
+
+/** Banner while an injury is active (decision 7 December 2026). */
+function InjuryBanner() {
+  const injuries = useLiveQuery(activeInjuries, [])
+  if (!injuries?.length) return null
+  return (
+    <div className="mb-4 flex flex-col gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+      {injuries.map((i) => (
+        <p key={i.id}>
+          <span className="font-semibold">Injury {injuryTitle(i).toLowerCase()}</span> · affected exercises start skipped, a tap does them as rehab · pain limit {i.pain_limit}/10
+        </p>
+      ))}
+    </div>
+  )
+}

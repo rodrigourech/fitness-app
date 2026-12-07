@@ -12,6 +12,9 @@ import { getGoalPlan, getWeeklyGoal, type GoalPlan } from '../lib/settings'
 import { formatDuration } from '../lib/workout'
 import { homeOrder, suggestWorkout, type StartCard } from '../lib/home'
 import CheckinSheet, { CheckinCard } from '../components/CheckinSheet'
+import { InjuryHomeCards, InjuryPage } from '../components/Injuries'
+import { db } from '../lib/db'
+import { addDay, injuryPeriods } from '../lib/core/injury'
 
 export type HomeTarget = 'templates' | 'exercises' | 'history' | 'stats' | 'body' | 'photos' | 'trash' | 'account' | 'info'
 interface Props {
@@ -38,6 +41,7 @@ async function loadSummary() {
     last: workouts[0] ?? null, weight: weights[0] ?? null,
     stageLine: stageLine(weights, plan, now),
     weightWeekAgo: weights.find(w => Date.parse(w.entry.measured_on) <= now.getTime() - 7 * 86_400_000) ?? null,
+    injuries: injuryPeriods(await db.injury.toArray(), todayLocal()),
   }
 }
 
@@ -52,6 +56,8 @@ function stageLine(weights: BodyWeightPoint[], plan: GoalPlan | null, now: Date)
 
 export default function HomeTab({ userId, cards, running, onStart, onResume, onOpen }: Props) {
   const [checkin, setCheckin] = useState(false)
+  const [injuryId, setInjuryId] = useState<string | null>(null)
+  const openInjury = useLiveQuery(async () => (injuryId ? db.injury.get(injuryId) : undefined), [injuryId])
   const today = todayLocal()
   const s = useLiveQuery(loadSummary, [])
   const [picked, setPicked] = useState<string | null>(null)
@@ -82,6 +88,8 @@ export default function HomeTab({ userId, cards, running, onStart, onResume, onO
       </section>
       {checkin && <CheckinSheet userId={userId} today={today} onClose={() => setCheckin(false)} />}
       <div className="home-side">
+      <InjuryHomeCards onOpen={setInjuryId} />
+      {openInjury && <InjuryPage injury={openInjury} userId={userId} onClose={() => setInjuryId(null)} />}
       <CheckinCard userId={userId} today={today} onOpen={() => setCheckin(true)} />
       {s && <div className="home-summary-grid">
         <button onClick={() => onOpen('stats')} className="home-summary home-week">
@@ -135,6 +143,8 @@ function TrendCard({ s }: { s: Awaited<ReturnType<typeof loadSummary>> }) {
   const bars = trend === 'training' ? volumeBars(s.sets, range, s.now, s.firstSet) : []
   const points = trend === 'weight' ? weightPoints(s.weights, range, s.now) : []
   const perWorkout = range === '1w'
+  // Injury periods shaded behind the volume (decision 7 December 2026: rehab sets do not count for the volume)
+  const injured = (from: string, to: string) => s.injuries.some(p => p.from <= to && p.to >= from)
   const swatch = 'inline-block h-2.5 w-3.5 rounded-sm align-[-1px] mr-1.5'
   return <section className="home-panel home-trend">
     <div className="home-panel-heading"><h2>Your progress</h2></div>
@@ -142,13 +152,13 @@ function TrendCard({ s }: { s: Awaited<ReturnType<typeof loadSummary>> }) {
     <div className="home-range-switch" role="group" aria-label="Time range">{PROGRESS_RANGES.map(r => <button key={r.key} aria-pressed={range === r.key} onClick={() => pickRange(r.key)}>{r.label}</button>)}</div>
     {trend === 'training' ? bars.every(b => b.value === 0) ? <p className="py-6 text-center text-sm text-zinc-500">No workouts in this period.</p> : <ColumnChart
       label={perWorkout ? 'Working-set volume in kg per workout, last 7 days' : 'Working-set volume in kg per week'} height={160} formatY={v => v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(Math.round(v))}
-      columns={bars.map(b => ({ key: b.key, label: perWorkout ? weekdayShort.format(day(b.date)) : shortDay.format(day(b.date)), value: b.value, faded: b.current, tooltip: `${perWorkout ? dayFormat.format(day(b.date)) : `Week of ${shortDay.format(day(b.date))}`}: ${Math.round(b.value).toLocaleString('en-GB')} kg` }))}
+      columns={bars.map(b => ({ key: b.key, shaded: injured(b.date, perWorkout ? b.date : addDay(b.date, 6)), label: perWorkout ? weekdayShort.format(day(b.date)) : shortDay.format(day(b.date)), value: b.value, faded: b.current, tooltip: `${perWorkout ? dayFormat.format(day(b.date)) : `Week of ${shortDay.format(day(b.date))}`}: ${Math.round(b.value).toLocaleString('en-GB')} kg` }))}
     /> : points.length < 2 ? <p className="py-6 text-center text-sm text-zinc-500">Log your weight on a few days to see the trend.</p> : <LineChart
       label={perWorkout ? 'Body weight in kg per day, last 7 days' : '7-day average body weight in kg'} formatY={v => v.toFixed(1)} height={160}
       points={points.map(p => ({ x: day(p.date).getTime(), y: p.kg, tooltip: `${dayFormat.format(day(p.date))}: ${p.measured.toFixed(1)} kg${perWorkout ? '' : ` (avg ${p.kg.toFixed(1)})`}` }))}
     />}
     <p className="home-muted home-small home-legend">{trend === 'training'
-      ? <>{perWorkout ? <span><i className={swatch} style={{ background: 'var(--viz-s1)' }} />Volume per workout</span> : <><span><i className={swatch} style={{ background: 'var(--viz-s1)' }} />Volume per week</span><span><i className={swatch} style={{ background: 'var(--viz-s1)', opacity: 0.45 }} />This week</span></>}</>
+      ? <>{perWorkout ? <span><i className={swatch} style={{ background: 'var(--viz-s1)' }} />Volume per workout</span> : <><span><i className={swatch} style={{ background: 'var(--viz-s1)' }} />Volume per week</span><span><i className={swatch} style={{ background: 'var(--viz-s1)', opacity: 0.45 }} />This week</span></>}{bars.some(b => injured(b.date, perWorkout ? b.date : addDay(b.date, 6))) && <span><i className={swatch} style={{ background: 'var(--viz-injury)', outline: '1px solid var(--viz-injury-line)' }} />Injury</span>}</>
       : <span><i className={swatch} style={{ background: 'var(--viz-s1)' }} />{perWorkout ? 'Weight per day · kg' : '7-day average · kg'}</span>}</p>
   </section>
 }

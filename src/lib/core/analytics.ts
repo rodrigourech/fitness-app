@@ -45,13 +45,14 @@ export interface AnalyticsData {
 
 export function buildAnalytics(
   workouts: Workout[],
-  wes: { id: string; workout_id: string; exercise_id: string; deleted_at: string | null }[],
+  wes: { id: string; workout_id: string; exercise_id: string; deleted_at: string | null; rehab_injury_id?: string | null }[],
   sets: WorkoutSet[],
   exercises: Exercise[],
 ): AnalyticsData {
   const byId = new Map(exercises.map((e) => [e.id, e]))
   const finished = new Map(workouts.filter((w) => w.deleted_at === null && w.finished_at !== null).map((w) => [w.id, w]))
-  const weById = new Map(wes.filter((we) => we.deleted_at === null && finished.has(we.workout_id)).map((we) => [we.id, we]))
+  // Rehab exercises (decision 7 December 2026) count for no chart, record and volume; the injury period is shaded instead
+  const weById = new Map(wes.filter((we) => we.deleted_at === null && !we.rehab_injury_id && finished.has(we.workout_id)).map((we) => [we.id, we]))
 
   const out: SetInfo[] = []
   for (const s of sets) {

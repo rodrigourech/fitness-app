@@ -6,6 +6,8 @@ import { nextWeight } from '../lib/topset'
 import { repetitionTargets } from '../lib/training'
 import { effective, formatNumber, recentTrainingSessions } from '../lib/workout'
 import ProgressionRules from './ProgressionRules'
+import { injuryTitle } from '../lib/core/injury'
+import { dayKey } from '../lib/core/analytics'
 import Sheet from './Sheet'
 
 // Progression sheet (decision 19 November 2026, design «Progression_einfach»; since 20 November only the goal): one row
@@ -45,7 +47,14 @@ async function load(exerciseId: string, includeVariants: boolean) {
   const seen = new Set<string>()
   const unique = sessions.filter((s) => (seen.has(s.workout.id) ? false : (seen.add(s.workout.id), true))).slice(0, 8)
   const eff = effective(ex, byId)
+  // Injury periods of this exercise (decision 7 December 2026): shaded behind the bars, rehab sets are not shown
+  const root = ex.parent_id ?? ex.id
+  const today = dayKey(new Date())
+  const injuries = (await db.injury.toArray()).filter((i) => i.deleted_at === null && (i.exercise_ids.includes(ex.id) || i.exercise_ids.includes(root)))
+    .map((i) => ({ from: i.started_on, to: i.resolved_on ?? today, title: injuryTitle(i), open: i.resolved_on === null }))
   return {
+    injuries,
+    today,
     ex,
     main: ex.parent_id ? byId.get(ex.parent_id) ?? ex : ex,
     eff,
@@ -147,8 +156,15 @@ export default function ProgressionSheet({ exerciseId, includeVariants = false, 
       {shown.length === 0 ? (
         <p className="text-sm text-zinc-500">No earlier workout with this exercise.</p>
       ) : (
-        <HistoryChart bars={shown} minimum={targets.minimum} target={targets.target} neutral={eff.topSet && view === 'other'} />
+        <HistoryChart bars={shown} minimum={targets.minimum} target={targets.target} neutral={eff.topSet && view === 'other'}
+          injured={(d) => data.injuries.some((p) => d >= p.from && d <= p.to)} today={data.today} />
       )}
+      {data.injuries.map((p) => (
+        <p key={p.from} className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <span className="inline-block h-2.5 w-3.5 rounded-sm" style={{ background: 'var(--viz-injury)', outline: '1px solid var(--viz-injury-line)' }} aria-hidden="true" />
+          Injury {p.title.toLowerCase()} {shortDay(new Date(`${p.from}T12:00:00`))} – {p.open ? 'today' : shortDay(new Date(`${p.to}T12:00:00`))}: rehab sets are not shown and do not count
+        </p>
+      ))}
       <button onClick={() => setRules(true)} className="mt-4 text-sm font-semibold text-accent">How progression works ›</button>
       {rules && <ProgressionRules onClose={() => setRules(false)} />}
     </Sheet>
@@ -163,7 +179,7 @@ const shortDay = (d: Date) => `${d.getDate()} ${MONTH[d.getMonth()]}`
  * kg, dashed line = goal (Max reps). Green once Max is reached; back-off sets dashed orange as in the workout; today
  * marked, and an open dashed bar while its sets are not checked yet.
  */
-function HistoryChart({ bars, minimum, target, neutral }: { bars: HistoryBar[]; minimum: number; target: number; neutral: boolean }) {
+function HistoryChart({ bars, minimum, target, neutral, injured, today }: { bars: HistoryBar[]; minimum: number; target: number; neutral: boolean; injured: (day: string) => boolean; today: string }) {
   const W = 340
   const H = 176
   const left = 24
@@ -190,9 +206,11 @@ function HistoryChart({ bars, minimum, target, neutral }: { bars: HistoryBar[]; 
         const w = Math.min(30, bw * 0.66)
         const isToday = b.date === 'today'
         const label = isToday ? 'Today' : shortDay(new Date(b.date))
+        const shade = injured(isToday ? today : dayKey(new Date(b.date))) && <rect x={left + i * bw} y={topPad - 8} width={bw} height={H - bottom - topPad + 8} fill="var(--viz-injury)" />
         if (b.reps === null) {
           return (
             <g key={i}>
+              {shade}
               {isToday && <rect x={cx - w / 2} y={y(target)} width={w} height={H - bottom - y(target)} rx={5} className="fill-none stroke-zinc-400 dark:stroke-zinc-500" strokeDasharray="3 3" />}
               <text x={cx} y={isToday ? (y(target) + H - bottom) / 2 + 3 : H - bottom - 4} textAnchor="middle" fontSize="9" className="fill-zinc-400 dark:fill-zinc-500">{isToday ? 'open' : '–'}</text>
               <text x={cx} y={H - 6} textAnchor="middle" fontSize="10" className={isToday ? 'fill-zinc-900 font-bold dark:fill-zinc-100' : 'fill-zinc-400 dark:fill-zinc-500'}>{label}</text>
@@ -205,6 +223,7 @@ function HistoryChart({ bars, minimum, target, neutral }: { bars: HistoryBar[]; 
         const chip = Math.max(30, kgText.length * 5.6 + 8)
         return (
           <g key={i}>
+            {shade}
             <rect x={cx - w / 2} y={y(b.reps)} width={w} height={H - bottom - y(b.reps)} rx={5} className={fill} strokeDasharray={neutral ? '3 3' : undefined} />
             <text x={cx} y={y(b.reps) + 13} textAnchor="middle" fontSize="11" fontWeight="800" className={neutral ? 'fill-orange-700 dark:fill-orange-300' : 'fill-white'}>{b.reps}</text>
             {kgText && (

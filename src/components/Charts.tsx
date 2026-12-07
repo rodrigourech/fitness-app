@@ -55,6 +55,14 @@ interface LineProps {
   label: string
   /** Draw as steps: the value holds until the next point (e.g. weight that only changes on increase) */
   step?: boolean
+  /** Shaded periods, e.g. an injury (decision 7 December 2026); timestamps in ms */
+  bands?: { from: number; to: number }[]
+  /** Dashed reference line, e.g. the pain limit */
+  limit?: number
+  /** Fixed value range instead of the data range (pain 0 to 10) */
+  range?: [number, number]
+  /** Earliest and latest time on the axis, e.g. to show a whole injury period */
+  span?: [number, number]
 }
 
 const LABEL_CHAR_PX = 6.2
@@ -75,7 +83,7 @@ function visibleLabels(xs: number[], labels: (string | undefined)[]): Set<number
   return shown
 }
 
-export function LineChart({ points, formatY, height = 190, label, step = false }: LineProps) {
+export function LineChart({ points, formatY, height = 190, label, step = false, bands = [], limit, range, span }: LineProps) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
 
@@ -84,11 +92,12 @@ export function LineChart({ points, formatY, height = 190, label, step = false }
   const lo = Math.min(...ys)
   const hi = Math.max(...ys)
   const spread = hi - lo || hi * 0.1 || 1
-  const ticks = niceTicks(Math.max(0, lo - spread * 0.15), hi + spread * 0.15)
+  // A fixed range gets five even steps (pain 0, 2, 4, … 10)
+  const ticks = range ? Array.from({ length: 6 }, (_, i) => range[0] + ((range[1] - range[0]) * i) / 5) : niceTicks(Math.max(0, lo - spread * 0.15), hi + spread * 0.15)
   const y0 = ticks[0]!
   const y1 = ticks[ticks.length - 1]!
-  const x0 = points[0]?.x ?? 0
-  const x1 = points[points.length - 1]?.x ?? 1
+  const x0 = span ? Math.min(span[0], points[0]?.x ?? span[0]) : points[0]?.x ?? 0
+  const x1 = span ? Math.max(span[1], points.at(-1)?.x ?? span[1]) : points[points.length - 1]?.x ?? 1
   const iw = Math.max(1, width - pad.left - pad.right)
   const ih = height - pad.top - pad.bottom
   const sx = (x: number) => pad.left + (x1 === x0 ? iw / 2 : ((x - x0) / (x1 - x0)) * iw)
@@ -105,7 +114,7 @@ export function LineChart({ points, formatY, height = 190, label, step = false }
     .join('')
   const hasLabels = points.some((p) => p.label)
   const shownLabels = hasLabels ? visibleLabels(points.map((p) => sx(p.x)), points.map((p) => p.label)) : new Set<number>()
-  const area = points.length > 1 ? `${path}L${sx(x1).toFixed(1)},${pad.top + ih}L${sx(x0).toFixed(1)},${pad.top + ih}Z` : ''
+  const area = points.length > 1 ? `${path}L${sx(points.at(-1)!.x).toFixed(1)},${pad.top + ih}L${sx(points[0]!.x).toFixed(1)},${pad.top + ih}Z` : ''
 
   function pick(e: PointerEvent<SVGSVGElement>) {
     const r = e.currentTarget.getBoundingClientRect()
@@ -135,6 +144,13 @@ export function LineChart({ points, formatY, height = 190, label, step = false }
           onPointerDown={pick}
           onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}
         >
+          {bands.map((b, i) => {
+            const from = sx(Math.max(b.from, x0))
+            const to = sx(Math.min(b.to, x1))
+            return to > from || (b.from <= x1 && b.to >= x0) ? (
+              <rect key={`b${i}`} x={from} y={pad.top} width={Math.max(2, to - from)} height={ih} fill="var(--viz-injury)" />
+            ) : null
+          })}
           {ticks.map((t) => (
             <g key={t}>
               <line x1={pad.left} x2={width - pad.right} y1={sy(t)} y2={sy(t)} stroke="var(--viz-grid)" strokeWidth={1} />
@@ -143,6 +159,9 @@ export function LineChart({ points, formatY, height = 190, label, step = false }
               </text>
             </g>
           ))}
+          {limit !== undefined && (
+            <line x1={pad.left} x2={width - pad.right} y1={sy(limit)} y2={sy(limit)} stroke="var(--viz-injury-line)" strokeWidth={1.5} strokeDasharray="4 3" />
+          )}
           {xTicks.map((p, i) => (
             <text
               key={i}
@@ -212,6 +231,8 @@ export interface Column {
   note?: string
   /** Lighter column, e.g. the week still running */
   faded?: boolean
+  /** Shaded background, e.g. a week with an injury (decision 7 December 2026) */
+  shaded?: boolean
 }
 
 interface ColumnProps {
@@ -274,6 +295,7 @@ export function ColumnChart({ columns, formatY, height = 170, label }: ColumnPro
             const d = h > 0 ? `M${x},${pad.top + ih}V${yTop + r}Q${x},${yTop} ${x + r},${yTop}H${x + bw - r}Q${x + bw},${yTop} ${x + bw},${yTop + r}V${pad.top + ih}Z` : ''
             return (
               <g key={c.key}>
+                {c.shaded && <rect x={pad.left + band * i} y={pad.top} width={band} height={ih} fill="var(--viz-injury)" />}
                 {d && <path d={d} fill="var(--viz-s1)" opacity={(c.faded ? 0.45 : 1) * (active === null || active === i ? 1 : 0.55)} />}
                 {c.note && (
                   <text x={cx} y={yTop - 5} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--viz-text)">

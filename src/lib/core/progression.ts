@@ -90,13 +90,13 @@ export function durationReached(sets: WorkoutSet[], goalS: number | null, planne
 
 /**
  * Recent completed performances of the exact same exercise or variant over plain rows, newest first: the same rules as
- * recentTrainingSessions in workout.ts (finished, not deleted, exercise not skipped, at least one work set, one per
+ * recentTrainingSessions in workout.ts (finished, not deleted, exercise not skipped and not rehab, at least one work set, one per
  * workout), for callers without IndexedDB such as the Food connector.
  */
 export function trainingSessionsOf(exerciseId: string, rows: { workouts: Workout[]; wes: WorkoutExercise[]; sets: WorkoutSet[] }, limit = 2, templateId?: string | null): TrainingSession[] {
   const byWorkout = new Map(rows.workouts.map((w) => [w.id, w]))
   const candidates = rows.wes
-    .filter((we) => we.exercise_id === exerciseId && we.deleted_at === null && !we.skipped_at)
+    .filter((we) => we.exercise_id === exerciseId && we.deleted_at === null && !we.skipped_at && !we.rehab_injury_id)
     .flatMap((exercise) => {
       const workout = byWorkout.get(exercise.workout_id)
       return workout && workout.deleted_at === null && workout.finished_at !== null && (templateId === undefined || workout.template_id === templateId) ? [{ workout, exercise }] : []

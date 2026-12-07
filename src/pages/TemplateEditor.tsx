@@ -5,6 +5,7 @@ import ExercisePicker from '../components/ExercisePicker'
 import ExerciseSheet from '../components/ExerciseSheet'
 import Field from '../components/Field'
 import { DragHandle, MoveButtons } from '../components/ReorderParts'
+import { affectingInjury } from '../lib/core/injury'
 import { db, displayName, type Exercise, type Floor, type TemplateExercise, type TemplateSet } from '../lib/db'
 import {
   activeSets,
@@ -40,6 +41,8 @@ interface Row {
   family: { id: string; label: string }[]
   /** Floor of the machine (variants inherit it), shown in reorder mode */
   floor: Floor | null
+  /** Affected by an active injury: skipped at workout start (decision 7 December 2026) */
+  injured: boolean
 }
 
 async function load(templateId: string) {
@@ -47,6 +50,7 @@ async function load(templateId: string) {
   if (!template || template.deleted_at !== null) return null
   const exercises = await db.exercise.toArray()
   const byId = new Map<string, Exercise>(exercises.map((e) => [e.id, e]))
+  const injuries = await db.injury.toArray()
   const tes = (await db.template_exercise.where('template_id').equals(templateId).toArray())
     .filter((te) => te.deleted_at === null)
     .sort((a, b) => a.position - b.position)
@@ -68,6 +72,7 @@ async function load(templateId: string) {
         sets: (await activeSets(te.id)).filter((s) => s.set_type === 'working'),
         family,
         floor: ex ? effective(ex, byId).floor : null,
+        injured: !!affectingInjury(te.exercise_id, injuries, byId),
       }
     }),
   )
@@ -171,6 +176,7 @@ export default function TemplateEditor({ templateId, onDone }: Props) {
                   <h2 className="font-semibold underline-offset-2 hover:underline">
                     <span className="mr-1 text-zinc-400 tabular-nums">{i + 1}.</span>
                     {r.name} <span className="text-zinc-400">›</span>
+                    {r.injured && <span className="ml-1.5 rounded-md bg-red-100 px-1.5 py-0.5 align-[2px] text-[10px] font-bold tracking-wide text-red-800 dark:bg-red-900/50 dark:text-red-200">INJURED</span>}
                   </h2>
                 </button>
                 <div className="flex shrink-0 gap-1">

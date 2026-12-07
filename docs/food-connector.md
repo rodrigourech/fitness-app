@@ -158,3 +158,12 @@ Ablauf beim Ausrollen: Migration 0067 auf production (5. Dezember 2026 durch Cla
 - Instruktion: beim Speichern einen passenden bestehenden Ordner setzen, einen neuen nur auf Wunsch
 - Migration 0069; wirkt nach `neon deploy`
 
+
+## **Verletzungen (7. Dezember 2026, Version 1.7.0)**
+
+- list_injuries (lesen): aktive und abgeschlossene Verletzungen mit Notiz, betroffenen Übungen, Übungen mit Hinweis, Reha-Übungen, Tageswerten mit Anstieg zum Vortag und Reha-Empfehlung pro betroffener Übung (gleiche Rechnung wie die App, src/lib/core/injury.ts)
+- preview_injury und confirm_injury: Verletzung anlegen, ändern, abschliessen (resolve, resolved_on) oder wieder öffnen (reopen); Übungen per id oder Name
+- preview_injury_log und confirm_injury_log: Tageswert 0 bis 10 (Standard heute, Zürich), ein Wert pro Tag, ein zweiter ersetzt den ersten
+- Schreiben nur nach unveränderter Vorschau und «ja»; Token wie bei den Plan-Werkzeugen, Fingerabdruck über updated_at
+- get_workout markiert Reha-Übungen und übersprungene wegen Verletzung, Sätze mit «Schmerz x/10»; exercise_history listet Reha getrennt («Reha (zählt nicht)»)
+- Rechte: food_connector darf injury und injury_log lesen, einfügen und ändern, nie löschen; Trainings bleiben schreibgeschützt (Migration 0070)

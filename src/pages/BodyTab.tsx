@@ -22,6 +22,7 @@ import { parseNumber } from '../lib/workout'
 import { isBetaSandbox } from '../lib/environment'
 import { GoalWeightCard } from './StatsTab'
 import MeasurementsCard from '../components/MeasurementsCard'
+import InjuriesCard from '../components/Injuries'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 const CONDITIONS = Object.keys(CONDITION_LABEL) as BodyCondition[]
@@ -61,6 +62,7 @@ export default function BodyTab({ userId }: { userId: string }) {
     {/* Goal weight with forecast, moved here from Stats (navigation variant B, 20 November 2026) */}
     <GoalWeightCard userId={userId} className="mb-4" />
     <MeasurementsCard userId={userId} className="mb-4" />
+    <InjuriesCard userId={userId} className="mb-4" />
     <div className="lg:grid lg:grid-cols-[minmax(0,22rem)_minmax(0,40rem)] lg:items-start lg:gap-6">
       <div className="lg:sticky lg:top-6">
       {latest && (

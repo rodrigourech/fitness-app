@@ -93,6 +93,7 @@ export function ChangeChips({ report }: { report: WorkoutReport }) {
 function ExerciseRow({ line: l }: { line: ReportLine }) {
   const change = l.today && l.last ? topSetChange(l.today, l.last) : null
   const skipped = l.status === 'skipped'
+  const rehab = l.status === 'rehab'
   const tone = change?.tone === 'up' ? 'text-emerald-700 dark:text-emerald-400' : change?.tone === 'down' ? 'text-orange-700 dark:text-orange-400' : 'text-zinc-500 dark:text-zinc-400'
   return (
     <div className="flex items-start gap-3 border-b border-zinc-100 py-3 last:border-0 dark:border-zinc-800">
@@ -100,12 +101,17 @@ function ExerciseRow({ line: l }: { line: ReportLine }) {
         <div className={`text-sm leading-snug font-semibold break-words ${skipped ? 'text-zinc-400 dark:text-zinc-500' : ''}`}>{l.name}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
           <span>{l.last ? `last ${formatTopSet(l.last, l.unilateral)}` : 'first time'}</span>
-          {!skipped && change && <span className={`font-semibold ${tone}`}>{change.tone === 'same' ? '= same' : change.text}</span>}
+          {!skipped && !rehab && change && <span className={`font-semibold ${tone}`}>{change.tone === 'same' ? '= same' : change.text}</span>}
           {l.record && <span className="rounded bg-amber-100 px-1.5 py-px text-[10px] font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-200">Record</span>}
         </div>
       </div>
       <div className="shrink-0 text-right">
-        {skipped ? <span className="text-sm text-zinc-400 dark:text-zinc-500">skipped</span> : (
+        {skipped ? <span className="text-sm text-zinc-400 dark:text-zinc-500">skipped</span> : rehab ? (
+          <>
+            <div className="text-[15px] font-semibold tabular-nums">{l.today && formatTopSet(l.today, l.unilateral)}</div>
+            <span className="inline-block rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900 dark:text-amber-200">Rehab</span>
+          </>
+        ) : (
           <>
             <div className="text-[15px] font-semibold tabular-nums">{l.today && formatTopSet(l.today, l.unilateral)}</div>
             <NextPill line={l} />

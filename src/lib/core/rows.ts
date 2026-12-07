@@ -104,6 +104,10 @@ export interface WorkoutExercise extends SyncColumns {
   warm_up?: boolean | null
   /** Planned exercise when the alternative is trained instead (migration 0026); null = as planned */
   original_exercise_id?: string | null
+  /** Done as rehab of this injury (migration 0070): excluded from progression, records, e1RM, stagnation and volume */
+  rehab_injury_id?: string | null
+  /** Why the exercise was skipped (migration 0070); 'injury' = skipped at start because an active injury affects it */
+  skip_reason?: 'injury' | null
 }
 
 export interface WorkoutSet extends SyncColumns {
@@ -118,6 +122,37 @@ export interface WorkoutSet extends SyncColumns {
   duration_s: number | null
   distance_km: number | null
   completed_at: string | null
+  /** Pain 0 to 10 of a rehab set (migration 0070), mandatory in rehab exercises */
+  pain?: number | null
+}
+
+export type InjurySide = 'left' | 'right' | 'both'
+
+/** Injury (decision 7 December 2026, migration 0070). regions are muscle keys of the exercises (chest, triceps, …). */
+export interface Injury extends SyncColumns {
+  regions: string[]
+  side: InjurySide
+  /** Local day YYYY-MM-DD */
+  started_on: string
+  resolved_on: string | null
+  status: 'active' | 'resolved'
+  pain_limit: number
+  note: string | null
+  /** Affected exercises: skipped at workout start, done only as rehab */
+  exercise_ids: string[]
+  /** Exercises shown with a hint only (not skipped) */
+  watch_exercise_ids: string[]
+  /** Rehab exercises of this injury (e.g. isometric band hold), logged daily */
+  rehab_exercise_ids: string[]
+}
+
+/** Daily pain value of an injury (first hold of the rehab exercise) and the rehab exercises done that day. */
+export interface InjuryLog extends SyncColumns {
+  injury_id: string
+  logged_on: string
+  pain: number
+  rehab_exercise_ids: string[]
+  note: string | null
 }
 
 export type BodyCondition = 'morning_fasted' | 'after_workout' | 'after_meal' | 'other'

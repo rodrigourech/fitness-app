@@ -32,7 +32,8 @@ export interface ReportLine {
   exerciseId: string
   name: string
   /** done: at least one work set with weight; skipped: skipped or no done work set */
-  status: 'done' | 'skipped'
+  /** rehab: done as rehab of an injury (decision 7 December 2026), no progression */
+  status: 'done' | 'skipped' | 'rehab'
   unilateral: boolean
   /** Top set today; null when skipped */
   today: TopSet | null
@@ -143,6 +144,10 @@ export async function workoutReport(workoutId: string): Promise<WorkoutReport | 
     const mine = parts.sets.filter((s) => s.workout_exercise_id === we.id && s.deleted_at === null).sort((a, b) => a.position - b.position)
     const work = mine.filter((s) => s.set_type === 'working').map((s) => ({ ...s, completed_at: s.completed_at ?? w.finished_at }))
     const current = Math.max(0, ...work.map((s) => s.weight ?? 0))
+    if (we.rehab_injury_id && !we.skipped_at && work.length) {
+      lines.push({ exerciseId: ex.id, name: main.name, status: 'rehab', unilateral: eff.isUnilateral, today: pick(work), last, current, next: null, advice: 'hold', record: false })
+      continue
+    }
     if (we.skipped_at || !work.length || (bw ? pick(work) === null : current <= 0)) {
       lines.push({ exerciseId: ex.id, name: main.name, status: 'skipped', unilateral: eff.isUnilateral, today: null, last, current: 0, next: null, advice: 'hold', record: false })
       continue

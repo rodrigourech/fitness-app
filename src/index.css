@@ -257,6 +257,9 @@ body:has(.home-navigation) .undo-toast.undo-raised { bottom: calc(10.5rem + env(
   --viz-s2: #eb6834;
   --viz-s1-wash: rgb(42 120 214 / 0.1);
   --viz-empty: #f4f4f5;
+  /* Injury period and pain limit (decision 7 December 2026) */
+  --viz-injury: rgb(239 68 68 / 0.09);
+  --viz-injury-line: #dc2626;
   --viz-seq-1: #cde2fb;
   --viz-seq-2: #86b6ef;
   --viz-seq-3: #3987e5;
@@ -280,6 +283,8 @@ body:has(.home-navigation) .undo-toast.undo-raised { bottom: calc(10.5rem + env(
   --viz-s2: #d95926;
   --viz-s1-wash: rgb(57 135 229 / 0.12);
   --viz-empty: #27272a;
+  --viz-injury: rgb(248 113 113 / 0.12);
+  --viz-injury-line: #f87171;
   /* Near-empty recedes toward the dark surface, packed is brightest */
   --viz-seq-1: #104281;
   --viz-seq-2: #1c5cab;

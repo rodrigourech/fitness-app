@@ -196,7 +196,7 @@ function previousSession(data: ExportData, exerciseId: string, w: Workout): Sess
     const x = data.workouts[i]!
     if (x.id === w.id || x.started_at >= w.started_at) continue
     for (const we of data.wes.get(x.id) ?? []) {
-      if (we.exercise_id !== exerciseId || we.skipped_at) continue
+      if (we.exercise_id !== exerciseId || we.skipped_at || we.rehab_injury_id) continue
       const sets = done(data.sets.get(we.id))
       if (sets.some((s) => s.set_type === 'working')) return { workout: x, we, sets }
     }
@@ -225,7 +225,8 @@ interface Kind {
 }
 
 function result(s: WorkoutSet, k: Kind): string {
-  if (k.trackingType === 'duration') return formatDuration(s.duration_s) || '–'
+  const pain = s.pain != null ? ` · pain ${s.pain}/10` : ''
+  if (k.trackingType === 'duration') return (formatDuration(s.duration_s) || '–') + pain
   if (k.trackingType === 'distance_duration') {
     const pace = paceSeconds(s.duration_s, s.distance_km)
     return [s.distance_km !== null ? `${num(s.distance_km)} km` : '– km', formatDuration(s.duration_s) || '–', ...(pace !== null ? [`${formatDuration(pace)} /km`] : [])].join(' · ')
@@ -235,7 +236,7 @@ function result(s: WorkoutSet, k: Kind): string {
   const low =
     s.set_type === 'working' &&
     (k.unilateral ? belowMinimum(s.reps_left, k.minReps) || belowMinimum(s.reps_right, k.minReps) : belowMinimum(s.reps, k.minReps))
-  return low ? `${base} (below min)` : base
+  return (low ? `${base} (below min)` : base) + pain
 }
 
 function comparison(data: ExportData, w: Workout, level: number): string[] {
@@ -270,7 +271,7 @@ function comparison(data: ExportData, w: Workout, level: number): string[] {
 function exerciseBlock(data: ExportData, w: Workout, we: WorkoutExercise, index: number, level: number): string[] {
   const ex = data.byId.get(we.exercise_id)
   const name = ex ? displayName(ex, data.byId) : 'Unknown exercise'
-  if (we.skipped_at) return [heading(level, `${index}. ${name} (skipped)`), '']
+  if (we.skipped_at) return [heading(level, `${index}. ${name} (skipped${we.skip_reason === 'injury' ? ', injury' : ''})`), '']
   const eff = ex ? effective(ex, data.byId) : null
   const k: Kind = {
     trackingType: eff?.trackingType ?? 'weight_reps',
@@ -286,7 +287,7 @@ function exerciseBlock(data: ExportData, w: Workout, we: WorkoutExercise, index:
     ...(weightReps && stepLabel(eff?.weightStep ?? null) ? [`Weight step ${stepLabel(eff!.weightStep)}`] : []),
   ]
   const original = we.original_exercise_id ? data.byId.get(we.original_exercise_id) : undefined
-  const out = [heading(level, `${index}. ${name}${original ? ` (alternative for ${displayName(original, data.byId)})` : ''}`), '']
+  const out = [heading(level, `${index}. ${name}${original ? ` (alternative for ${displayName(original, data.byId)})` : ''}${we.rehab_injury_id ? ' (rehab, not counted for progression)' : ''}`), '']
   if (facts.length) out.push(facts.join(' · '), '')
 
   const mine = done(data.sets.get(we.id))
@@ -412,7 +413,7 @@ function summary(data: ExportData, list: Workout[], from: Date, now: Date): stri
   for (const w of list) {
     for (const we of data.wes.get(w.id) ?? []) {
       const ex = data.byId.get(we.exercise_id)
-      if (!ex || we.skipped_at || effective(ex, data.byId).trackingType !== 'weight_reps') continue
+      if (!ex || we.skipped_at || we.rehab_injury_id || effective(ex, data.byId).trackingType !== 'weight_reps') continue
       const work = done(data.sets.get(we.id)).filter((s) => s.set_type === 'working' && s.weight !== null && s.weight > 0)
       if (!work.length) continue
       const maxKg = Math.max(...work.map((s) => s.weight!))

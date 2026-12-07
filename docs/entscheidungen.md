@@ -399,3 +399,15 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - «All» ist keine Ordner-Kachel, sondern eine eigene Zeile «All recipes» über den Ordnern
 - Ordner sind freier Text in recipe.folder, keine eigene Tabelle; neue Ordner im Editor oder auf Wunsch über den Connector
 
+
+## **7. Dezember 2026 (Verletzungen und Reha)**
+
+- Eine Verletzung wird zentral unter Body › Injuries erfasst; Region sind die Muskelschlüssel der Übungen, Seite links, rechts oder beide, Schmerzgrenze Standard 3/10
+- Betroffene Übungen starten im Training übersprungen (skip_reason injury), ein Tipp oder Wischen holt sie als Reha zurück (Rodrigo: automatisch, mit Rückgängig)
+- Reha wird pro Übung im Training markiert (workout_exercise.rehab_injury_id), der Schmerz pro Satz (workout_set.pain); Abweichung vom Entwurf is_rehab pro Satz, damit Progression und Stats ganze Übungen ausschliessen (Rodrigo: «Ja, so bauen»)
+- Schmerz pro Reha-Satz ist Pflicht, als Schnellwahl 0 bis 10
+- Reha zählt weder für Progression, Empfehlung, Rekorde, e1RM, Stagnation noch für das Wochenvolumen (Rodrigo: «gar nicht»); stattdessen wird der Verletzungszeitraum ab Beginn bis zum Abschluss in den Diagrammen schattiert
+- Betroffene Übungen und Reha-Übungen als uuid-Listen in der Tabelle injury statt eigener Tabelle injury_exercise, damit eine Verletzung als eine Zeile synchronisiert
+- Reha-Progression: alle Arbeitssätze mit einem Gewicht, Start 60 % des letzten Top Sets vor Beginn (ohne Verlauf nach Gefühl, 15 leichte Wiederholungen); eine Stufe höher nur, wenn alle Schmerzwerte höchstens bei der Grenze lagen und der Tageswert danach nicht um 2 oder mehr stieg; sonst halten (auch solange der Tageswert danach fehlt) oder eine Stufe zurück. Damit steigt pro Training höchstens eine Stufe
+- Tageswert einmal pro Tag (Schmerz beim ersten Halten der Reha-Übung), auf Home oder über den Connector; ein Anstieg um 2 oder mehr gegenüber dem Vortag gilt als zu hohe Belastung am Vortag
+- Wiedereinstieg nach «Mark as resolved»: erstes normales Training 60 %, zweites 80 % des Gewichts vor der Verletzung, danach normale Progression

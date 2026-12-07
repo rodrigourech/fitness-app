@@ -23,7 +23,8 @@
 //   preview_archive_template, confirm_archive_template, preview_exercise, confirm_exercise.
 
 import { callPlanTool, PLAN_INSTRUCTIONS, PLAN_TOOL_NAMES, PLAN_TOOLS, type PlanToken } from './plan.ts'
-import { callTrainingTool, TRAINING_INSTRUCTIONS, TRAINING_TOOL_NAMES, TRAINING_TOOLS } from './training.ts'
+import { callTrainingTool, loadTraining, TRAINING_INSTRUCTIONS, TRAINING_TOOL_NAMES, TRAINING_TOOLS } from './training.ts'
+import { callInjuryTool, INJURY_INSTRUCTIONS, INJURY_TOOL_NAMES, INJURY_TOOLS, type InjuryToken } from './injury.ts'
 
 export interface FoodEnv {
   FOOD_MCP_KEY?: string
@@ -56,7 +57,8 @@ Recipes (contents in German, the app UI stays English): list_recipes and get_rec
 Eating a recipe: log_recipe with recipe_id, portions_eaten (default 1) and optionally scale (e.g. 1.2 for 20 % more of everything), category and eaten_at; show the preview unchanged, confirm_meal after «ja». Cooking several portions: log_recipe with portions_cooked and one schedule element per portion (day and meal, or «fridge» when not planned yet). Fridge portions count only when eaten: list_fridge, then eat_from_fridge (preview, confirm_meal). delete_recipe, delete_staple and discard_fridge_item only after the user confirmed in the chat.
 Stock (kitchen): for a purchase (receipt, product photo or text) map the products to staples (new products: add_staple first), ignore non-food, then preview_stock_add, show the preview and confirm_stock_add after «ja». Saving a meal takes the staples off the stock automatically (oldest first) and reports what is left; cooking a recipe takes them once for all portions. adjust_stock corrects an amount or marks an item used up or discarded (after confirmation).
 ${TRAINING_INSTRUCTIONS}
-${PLAN_INSTRUCTIONS}`
+${PLAN_INSTRUCTIONS}
+${INJURY_INSTRUCTIONS}`
 
 // --- helpers ------------------------------------------------------------------------------------
 
@@ -842,6 +844,7 @@ export const TOOLS = [
 export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: string; key: string; now: Date }): Promise<{ text: string; data?: unknown }> {
   const { sql, user, key, now } = ctx
   if (TRAINING_TOOL_NAMES.has(name)) return callTrainingTool(name, args, { sql, user, now })
+  if (INJURY_TOOL_NAMES.has(name)) return callInjuryTool(name, args, { sql, user, now, training: () => loadTraining(sql, user), sign: (p) => signToken(key, p), verify: (t) => verifyToken<InjuryToken>(key, t) })
   if (PLAN_TOOL_NAMES.has(name)) return callPlanTool(name, args, { sql, user, now, sign: (p) => signToken(key, p), verify: (t) => verifyToken<PlanToken>(key, t) })
   switch (name) {
     case 'list_staples': {
@@ -1128,13 +1131,13 @@ async function answer(msg: RpcRequest, env: FoodEnv, sql: Sql, now: Date): Promi
       return rpc(msg.id, {
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'fitness-food', version: '1.6.0' },
+        serverInfo: { name: 'fitness-food', version: '1.7.0' },
         instructions: INSTRUCTIONS,
       })
     case 'ping':
       return rpc(msg.id, {})
     case 'tools/list':
-      return rpc(msg.id, { tools: [...TOOLS, ...TRAINING_TOOLS, ...PLAN_TOOLS] })
+      return rpc(msg.id, { tools: [...TOOLS, ...TRAINING_TOOLS, ...PLAN_TOOLS, ...INJURY_TOOLS] })
     case 'tools/call': {
       const name = String(msg.params?.name ?? '')
       try {

@@ -436,3 +436,10 @@ Ausgelöst beim Start der App, beim Wechsel auf online, nach dem Speichern eines
 ## **Abgeleitete Werte**
 
 Nicht gespeichert, sondern berechnet: geschätztes Maximalgewicht, Volumen, Sätze pro Muskelgruppe, Pace, gleitender Durchschnitt, persönliche Bestleistungen und Progressionsvorschlag (Definitionen im Handover). Bestleistungen werden beim Speichern eines Satzes gegen die Historie geprüft und angezeigt.
+
+## Verletzungen (Migration 0070, 7. Dezember 2026)
+
+- injury: id, user_id, regions text[] (Muskelschlüssel), side (left, right, both), started_on, resolved_on, status (active, resolved), pain_limit (0 bis 10, Standard 3), note, exercise_ids uuid[] (betroffen, beim Start übersprungen), watch_exercise_ids uuid[] (nur Hinweis), rehab_exercise_ids uuid[], Zeitstempel; resolved genau dann, wenn resolved_on gesetzt
+- injury_log: id, user_id, injury_id, logged_on, pain (0 bis 10), rehab_exercise_ids uuid[] (an dem Tag gemacht), note, Zeitstempel; ein Tageswert pro Verletzung und Tag (die App ändert die bestehende Zeile)
+- workout_exercise.rehab_injury_id (Reha für diese Verletzung, zählt nicht für Progression und Stats), workout_exercise.skip_reason (null oder injury), workout_set.pain (0 bis 10)
+- Dexie Version 8: injury (id, status), injury_log (id, injury_id, logged_on); beide in SYNC_TABLES vor workout

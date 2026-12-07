@@ -16,7 +16,7 @@ export interface Best {
 /** Best values of an exercise over all finished workouts except one; with before only workouts started earlier. */
 export async function bestBefore(exerciseId: string, excludeWorkoutId: string, before?: string): Promise<Best> {
   const wes = (await db.workout_exercise.where('exercise_id').equals(exerciseId).toArray()).filter(
-    (we) => we.deleted_at === null && we.workout_id !== excludeWorkoutId,
+    (we) => we.deleted_at === null && !we.rehab_injury_id && we.workout_id !== excludeWorkoutId,
   )
   const workouts = await db.workout.bulkGet(wes.map((we) => we.workout_id))
   const valid = wes.filter((_, i) => workouts[i] && workouts[i]!.deleted_at === null && workouts[i]!.finished_at !== null

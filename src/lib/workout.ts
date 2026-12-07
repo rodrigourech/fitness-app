@@ -7,6 +7,9 @@ import { saveRows } from './sync'
 import { shareOf, topIndex } from './topset'
 import { repetitionTargets } from './training'
 import { effective } from './core/exercise'
+import { affectingInjury, isActive, reentryShare, rehabOf } from './core/injury'
+import { dayKey } from './core/analytics'
+import { dailyValuesFromWorkout, doAsRehab } from './injury'
 
 export { effective, isBodyweight, pairStep, warmUpPlan, WARM_UP_HINT, WARM_UP_REPS } from './core/exercise'
 export type { TrainingSession } from './core/progression'
@@ -55,7 +58,7 @@ export async function recentSets(exerciseId: string, excludeWorkoutId: string | 
   const candidates = await db.workout_exercise
     .where('exercise_id')
     .equals(exerciseId)
-    .filter((we) => we.deleted_at === null && !we.skipped_at && we.workout_id !== excludeWorkoutId)
+    .filter((we) => we.deleted_at === null && !we.skipped_at && !we.rehab_injury_id && we.workout_id !== excludeWorkoutId)
     .toArray()
   if (candidates.length === 0) return []
   const workouts = await db.workout.bulkGet(candidates.map((c) => c.workout_id))
@@ -87,7 +90,7 @@ export async function recentSets(exerciseId: string, excludeWorkoutId: string | 
  */
 export async function recentTrainingSessions(exerciseId: string, templateId?: string | null, excludeWorkoutId?: string, limit = 2): Promise<TrainingSession[]> {
   const entries = (await db.workout_exercise.where('exercise_id').equals(exerciseId).toArray())
-    .filter((we) => we.deleted_at === null && !we.skipped_at && we.workout_id !== excludeWorkoutId)
+    .filter((we) => we.deleted_at === null && !we.skipped_at && !we.rehab_injury_id && we.workout_id !== excludeWorkoutId)
   const workouts = await db.workout.bulkGet(entries.map((we) => we.workout_id))
   const excluded = excludeWorkoutId ? await db.workout.get(excludeWorkoutId) : undefined
   const candidates = entries.flatMap((exercise, i) => {
@@ -148,6 +151,10 @@ export async function startWorkout(templateId: string, userId: string): Promise<
   const sets: WorkoutSet[] = []
   const byId = new Map((await db.exercise.toArray()).map((ex) => [ex.id, ex]))
   const { backOff } = await getTrainingShares()
+  // Injuries (decision 7 December 2026): affected exercises start skipped (one tap brings them back as rehab), rehab
+  // exercises of an active injury are marked as rehab, and after «Mark as resolved» the first workouts start lighter
+  const injuries = (await db.injury.toArray()).filter((i) => i.deleted_at === null)
+  const active = injuries.filter(isActive)
   for (const te of tes) {
     const ex = byId.get(te.exercise_id)
     if (!ex) throw new Error('Exercise not found')
@@ -170,10 +177,21 @@ export async function startWorkout(templateId: string, userId: string): Promise<
       skipped_at: isExtra(te.comment) ? ts : null,
       ...base(userId, ts),
     }
+    const injured = affectingInjury(te.exercise_id, active, byId)
+    if (injured && !we.skipped_at) Object.assign(we, { skipped_at: ts, skip_reason: 'injury' })
+    const rehab = rehabOf(te.exercise_id, active)
+    if (rehab) we.rehab_injury_id = rehab.id
     wes.push(we)
     // Prefill: last performance of this exercise in any workout; else the template targets (decision 15 October 2026)
     const recent = (await recentSets(te.exercise_id, undefined, null, JUMP_LOOKBACK)).map(workingOnly)
-    const source = recent[prefillSource(recent, eff.topSet, eff.isUnilateral, targets)] ?? []
+    let source = recent[prefillSource(recent, eff.topSet, eff.isUnilateral, targets)] ?? []
+    if (!injured && eff.trackingType === 'weight_reps' && source.length) {
+      const since = injuries.filter((i) => i.status === 'resolved' && i.resolved_on).map((i) => i.resolved_on!)
+      const counts = new Map<string, number>()
+      for (const day of since) counts.set(day, await normalSince(te.exercise_id, day))
+      const share = reentryShare(te.exercise_id, injuries, (day) => counts.get(day) ?? 0, byId)
+      if (share !== null) source = source.map((s) => (s.weight ? { ...s, weight: shareOf(s.weight, share, eff.weightStep).kg } : s))
+    }
     sets.push(...prefilledSets(we, eff, planned, source, backOff, userId, ts))
   }
 
@@ -181,6 +199,13 @@ export async function startWorkout(templateId: string, userId: string): Promise<
   await saveRows('workout_exercise', wes)
   await saveRows('workout_set', sets)
   return workout
+}
+
+/** Normal (not rehab, not skipped) finished performances of an exercise started on or after a local day. */
+async function normalSince(exerciseId: string, day: string): Promise<number> {
+  const wes = (await db.workout_exercise.where('exercise_id').equals(exerciseId).toArray()).filter((we) => we.deleted_at === null && !we.skipped_at && !we.rehab_injury_id)
+  const workouts = await db.workout.bulkGet(wes.map((we) => we.workout_id))
+  return new Set(workouts.filter((w) => w && w.deleted_at === null && w.finished_at !== null && dayKey(new Date(w.started_at)) >= day).map((w) => w!.id)).size
 }
 
 /** Appends an exercise to a running workout, with sets prefilled from the last performance. */
@@ -227,6 +252,14 @@ export async function addExerciseToWorkout(w: Workout, exerciseId: string): Prom
   if (warmUp) work.unshift(warmUpSet(we, w.user_id, ts))
   await saveRows('workout_exercise', [we])
   await saveRows('workout_set', work)
+  // An exercise affected by an active injury that is added by hand counts as rehab (decision 7 December 2026)
+  const injuries = (await db.injury.toArray()).filter(isActive)
+  const injured = affectingInjury(ex.id, injuries, new Map([[ex.id, ex], ...(parent ? ([[parent.id, parent]] as const) : [])]))
+  if (injured) await doAsRehab(we, injured)
+  else {
+    const rehab = rehabOf(ex.id, injuries)
+    if (rehab) await saveRows('workout_exercise', [{ ...we, rehab_injury_id: rehab.id }])
+  }
 }
 
 // Own weight jumps (decision Rodrigo, 19 November 2026): the prefill skips a performance at a heavier weight that the app
@@ -527,6 +560,7 @@ export async function finishWorkout(w: Workout, markDone: string[] = []): Promis
   if (open.length) await saveRows('workout_set', open.map((s) => ({ ...s, deleted_at: ts })))
   if (emptyExercises.length) await saveRows('workout_exercise', emptyExercises.map((we) => ({ ...we, skipped_at: ts })))
   await updateWorkout(w, { finished_at: ts })
+  await dailyValuesFromWorkout(w.id)
 }
 
 /** Skips an exercise as a whole in a running workout; only possible while none of its sets is done. */

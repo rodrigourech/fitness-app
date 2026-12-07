@@ -160,11 +160,13 @@ function setsOf(d: TrainingData, weId: string): WorkoutSet[] {
 
 /** «32×10», one-sided «12×10/9», timed «45 s», run «5.0 km · 28:30», bodyweight «×8». */
 export function setText(s: WorkoutSet, eff: { trackingType: string; isUnilateral: boolean; bodyweight: boolean }): string {
-  if (eff.trackingType === 'duration') return `${s.duration_s ?? '?'} s`
-  if (eff.trackingType === 'distance_duration') return `${s.distance_km ?? '?'} km · ${s.duration_s !== null ? `${Math.floor(s.duration_s / 60)}:${String(s.duration_s % 60).padStart(2, '0')}` : '?'}`
+  // Pain of a rehab set (migration 0070)
+  const pain = s.pain != null ? ` Schmerz ${s.pain}/10` : ''
+  if (eff.trackingType === 'duration') return `${s.duration_s ?? '?'} s${pain}`
+  if (eff.trackingType === 'distance_duration') return `${s.distance_km ?? '?'} km · ${s.duration_s !== null ? `${Math.floor(s.duration_s / 60)}:${String(s.duration_s % 60).padStart(2, '0')}` : '?'}${pain}`
   const reps = eff.isUnilateral ? `${s.reps_left ?? '?'}/${s.reps_right ?? '?'}` : `${s.reps ?? '?'}`
   const load = eff.bodyweight || s.weight === null ? '' : kg(s.weight)
-  return `${load}×${reps}${s.rir !== null ? ` RIR ${s.rir}` : ''}`
+  return `${load}×${reps}${s.rir !== null ? ` RIR ${s.rir}` : ''}${pain}`
 }
 
 /** Set labels as in the app: W for warm-up; with top set the first heaviest work set is Top, the others Back-off. */
@@ -178,6 +180,17 @@ export function setLabels(sets: WorkoutSet[], topSet: boolean): string[] {
     if (top === -1) return `${i + 1}`
     return i === top ? 'Top' : 'Back-off'
   })
+}
+
+/** Rehab performances of an exercise with pain per set, oldest first. */
+function rehabLines(d: TrainingData, exerciseId: string, eff: { trackingType: string; isUnilateral: boolean; bodyweight: boolean }, from: string | null): string[] {
+  const byWorkout = new Map(d.workouts.map((w) => [w.id, w]))
+  return d.wes
+    .filter((we) => we.exercise_id === exerciseId && we.rehab_injury_id && !we.skipped_at)
+    .flatMap((we) => { const w = byWorkout.get(we.workout_id); return w && w.finished_at ? [{ we, w }] : [] })
+    .filter(({ w }) => !from || zurichDate(w.started_at) >= from)
+    .sort((a, b) => a.w.started_at.localeCompare(b.w.started_at))
+    .map(({ we, w }) => `${zurichDate(w.started_at)} · Reha · ${setsOf(d, we.id).filter((s) => s.set_type === 'working').map((s) => setText(s, eff)).join(', ')}`)
 }
 
 function topText(t: TopSet | null, unilateral: boolean, bodyweight: boolean): string {
@@ -427,10 +440,10 @@ export function trainingTool(name: string, args: Args, d: TrainingData, now: Dat
         const eff = ex ? effective(ex, byId) : { trackingType: 'weight_reps', isUnilateral: false, bodyweight: false, topSet: false }
         const sets = setsOf(d, we.id)
         const labels = setLabels(sets, eff.topSet)
-        const extra = [we.original_exercise_id ? `statt ${nameOf(we.original_exercise_id, byId)}` : null, we.comment, we.rest_s ? `Pause ${we.rest_s} s` : null,
+        const extra = [we.rehab_injury_id ? 'Reha, zählt nicht für Progression und Volumen' : null, we.original_exercise_id ? `statt ${nameOf(we.original_exercise_id, byId)}` : null, we.comment, we.rest_s ? `Pause ${we.rest_s} s` : null,
           we.target_reps ? `Bereich ${we.min_reps ?? '?'}–${we.target_reps}` : null].filter(Boolean)
         const title = `${i + 1}. ${nameOf(we.exercise_id, byId)}${extra.length ? ` (${extra.join(', ')})` : ''}`
-        if (we.skipped_at) return `${title}: übersprungen`
+        if (we.skipped_at) return `${title}: übersprungen${we.skip_reason === 'injury' ? ' (Verletzung)' : ''}`
         if (!sets.length) return `${title}: keine Sätze`
         return `${title}\n   ${sets.map((s, k) => `${labels[k]} ${setText(s, eff)}`).join(' · ')}`
       })
@@ -463,11 +476,13 @@ export function trainingTool(name: string, args: Args, d: TrainingData, now: Dat
           if (v !== null && (!e1rm || v > e1rm.v)) e1rm = { v, s: x, date: zurichDate(s.workout.started_at) }
         }
         const status = progressionStatus(d, member.id)
+        // Rehab performances (decision 7 December 2026): listed separately, never in progression, records or e1RM
+        const rehab = rehabLines(d, member.id, eff, from)
         const head = `${displayName(mex, byId)} (${member.role}, id ${member.id})${stepText(eff) ? ` · ${stepText(eff)}` : ''}${eff.isUnilateral ? ' · einseitig' : ''}`
         const summary = [`${plural(sessions.length, 'Training', 'Trainings')} seit ${dateDe(zurichDate(sessions[0]!.workout.started_at))}`,
           eff.trackingType === 'weight_reps' ? `bestes ${eff.bodyweight ? 'Wiederholungsmaximum' : 'Top Set'} ${topText(best, eff.isUnilateral, eff.bodyweight)}` : null,
           e1rm && !eff.bodyweight ? `bestes e1RM ${kg(e1rm.v)} kg (${setText(e1rm.s, eff)} am ${dateDe(e1rm.date)})` : null].filter(Boolean).join(' · ')
-        blocks.push([head, summary, ...lines, status ? statusText(status, eff) : null].filter(Boolean).join('\n'))
+        blocks.push([head, summary, ...lines, status ? statusText(status, eff) : null, ...(rehab.length ? ['Reha (zählt nicht):', ...rehab] : [])].filter(Boolean).join('\n'))
       }
       return blocks.length ? blocks.join('\n\n') : `Keine Trainings mit ${displayName(ex, byId)}${from ? ` seit ${dateDe(from)}` : ''}.`
     }
