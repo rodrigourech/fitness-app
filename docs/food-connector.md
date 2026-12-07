@@ -167,3 +167,10 @@ Ablauf beim Ausrollen: Migration 0067 auf production (5. Dezember 2026 durch Cla
 - Schreiben nur nach unveränderter Vorschau und «ja»; Token wie bei den Plan-Werkzeugen, Fingerabdruck über updated_at
 - get_workout markiert Reha-Übungen und übersprungene wegen Verletzung, Sätze mit «Schmerz x/10»; exercise_history listet Reha getrennt («Reha (zählt nicht)»)
 - Rechte: food_connector darf injury und injury_log lesen, einfügen und ändern, nie löschen; Trainings bleiben schreibgeschützt (Migration 0070)
+
+## **Vorrat vereinfacht (7. Dezember 2026, Version 1.7.0)**
+
+- preview_stock_add ohne Ort und Datum; Menge nur bei Fleisch, alles andere wird als vorhanden eingebucht
+- list_stock als eine Liste, Fleisch zuerst mit Restmenge
+- adjust_stock: used_up (sofort, wenn Rodrigo sagt, es sei aufgebraucht), discard (nach Bestätigung), correction (nur Fleisch); move entfällt
+- Essen und Kochen ziehen nur noch Fleisch ab

@@ -1,17 +1,15 @@
-// Kitchen stock (decision Rodrigo 19 November 2026, spec section 7, migration 0052).
-// Bought food is booked in (by chat from a receipt or photo, or by hand) and taken off automatically when an entry with
-// a staple is saved, oldest stock first (FIFO), and once for all portions when a recipe is cooked. Stock never goes
-// below zero; without a matching item nothing happens and nothing is reported. Items that are only present yes/no
-// (oil, spices, sauces) are never counted down. An item at zero disappears after the end of that day.
-import { db, type FoodEntryItem, type InventoryItem, type InventoryMove, type StockLocation, type StockReason } from './db'
-import { localDay, addDaysKey } from './food'
+// Kitchen stock (decision Rodrigo 19 November 2026, spec section 7, migration 0052; simplified 7 December 2026).
+// One list without places or dates. Bought food is booked in (by chat from a receipt or photo, or by hand). Only meat
+// keeps an amount, taken off automatically when an entry with that staple is saved, oldest first, never below zero;
+// everything else is only present and leaves the list when it is used up (Rodrigo says so, or swipes it away). A
+// tracked item at zero disappears after the end of that day.
+import { db, type FoodEntryItem, type InventoryItem, type InventoryMove, type StockReason } from './db'
+import { localDay } from './food'
 import { saveRows } from './sync'
+import { tracksAmount } from './core/stock'
 
-export const LOCATIONS: StockLocation[] = ['fridge', 'freezer', 'shelf']
-export const LOCATION_LABEL: Record<StockLocation, string> = { fridge: 'Fridge', freezer: 'Freezer', shelf: 'Shelf' }
-const DAY = 86_400_000
-/** Review when an item was not moved for this many days (spec: 7 days without movement) */
-export const REVIEW_AFTER_DAYS = 7
+export { stockCategory, tracksAmount, TRACKED_CATEGORIES } from './core/stock'
+
 
 export interface Need {
   food_item_id: string
@@ -109,30 +107,8 @@ export async function consumeItems(userId: string, items: Pick<FoodEntryItem, 'f
   return d.items
 }
 
-/** Usual shelf life in days when no date is known (spec section 7); null for dry goods without a limit. */
-export function defaultShelfDays(name: string): number | null {
-  const n = name.toLowerCase()
-  if (/hack|mince|fisch|fish|lachs|salmon|thun/.test(n)) return 2
-  if (/poulet|chicken|huhn|schwein|pork|geschnetzel|speck|bacon|rind|beef|steak/.test(n)) return 4
-  if (/skyr|quark|joghurt|yogurt|milch|milk|rahm|cream|crème|käse|cheese/.test(n)) return 3
-  if (/gemüse|broccoli|brokkoli|tomate|tomato|zwiebel|onion|paprika|salat|bohnen|beans|zucchini|karotte|spinat|kartoffel|potato|avocado/.test(n)) return 5
-  return null
-}
 
-export type StockState = 'ok' | 'today' | 'expired'
 
-export function stockState(item: Pick<InventoryItem, 'best_before'>, today: string): StockState {
-  if (!item.best_before) return 'ok'
-  return item.best_before < today ? 'expired' : item.best_before === today ? 'today' : 'ok'
-}
-
-/** «Items to check»: expired, or not moved for seven days (spec section 7). */
-export function needsReview(item: InventoryItem, now: Date): boolean {
-  if (item.deleted_at !== null) return false
-  if (stockState(item, localDay(now)) === 'expired') return true
-  const last = Date.parse(item.last_used_at ?? item.created_at)
-  return now.getTime() - last >= REVIEW_AFTER_DAYS * DAY
-}
 
 /** Items shown: not deleted, and items at zero only until the end of the day they ran out. */
 export function visibleStock(items: InventoryItem[], today: string): InventoryItem[] {
@@ -150,26 +126,25 @@ export async function cleanUpStock(now = new Date()): Promise<number> {
 export interface StockDraft {
   name: string
   food_item_id: string | null
-  location: StockLocation
   unit: InventoryItem['unit']
   qty: number | null
-  tracked: boolean
-  best_before: string | null
 }
 
-/** Books an item in (purchase); without a date the usual shelf life applies for fresh food. */
+/**
+ * Books an item in (purchase). Simplified stock (decision 7 December 2026): one list (location shelf), no date; the
+ * amount only for tracked categories (meat), everything else is only present.
+ */
 export async function addStock(userId: string, d: StockDraft, now = new Date()): Promise<InventoryItem> {
   const ts = now.toISOString()
-  const shelf = d.best_before ? null : defaultShelfDays(d.name)
+  const tracked = tracksAmount(d.name) && d.qty !== null && d.qty > 0 && d.unit !== null
   const item: InventoryItem = {
     id: crypto.randomUUID(), user_id: userId, created_at: ts, updated_at: ts, deleted_at: null,
-    food_item_id: d.food_item_id, name: d.name.trim(), location: d.location,
-    unit: d.tracked ? d.unit : null, qty_initial: d.tracked ? d.qty : null, qty_left: d.tracked ? d.qty : null, tracked: d.tracked,
-    best_before: d.best_before ?? (shelf !== null && d.location !== 'freezer' ? addDaysKey(localDay(now), shelf) : null),
-    opened_at: null, last_used_at: ts, note: null,
+    food_item_id: d.food_item_id, name: d.name.trim(), location: 'shelf',
+    unit: tracked ? d.unit : null, qty_initial: tracked ? d.qty : null, qty_left: tracked ? d.qty : null, tracked,
+    best_before: null, opened_at: null, last_used_at: ts, note: null,
   }
   await saveRows('inventory_item', [item])
-  if (d.tracked && d.qty) await apply(userId, { items: [], moves: [{ item_id: item.id, delta: d.qty, reason: 'purchase', food_entry_id: null }] }, now)
+  if (tracked) await apply(userId, { items: [], moves: [{ item_id: item.id, delta: d.qty!, reason: 'purchase', food_entry_id: null }] }, now)
   return item
 }
 
@@ -181,10 +156,6 @@ export async function setStockLeft(userId: string, item: InventoryItem, left: nu
   if (delta !== 0) await apply(userId, { items: [], moves: [{ item_id: item.id, delta, reason: 'correction', food_entry_id: null }] }, now)
 }
 
-/** Moves an item to another place (fix 5 December 2026: the location could not be changed). */
-export async function setStockLocation(item: InventoryItem, location: StockLocation): Promise<void> {
-  if (item.location !== location) await saveRows('inventory_item', [{ ...item, location }])
-}
 
 /** «Used up» or «Discard»: the item leaves the stock with a move for the rest. */
 export async function closeStock(userId: string, item: InventoryItem, reason: 'used_up' | 'discard', now = new Date()): Promise<void> {
@@ -193,10 +164,6 @@ export async function closeStock(userId: string, item: InventoryItem, reason: 'u
   if (item.tracked && rest > 0) await apply(userId, { items: [], moves: [{ item_id: item.id, delta: -rest, reason, food_entry_id: null }] }, now)
 }
 
-/** «Keep» in the review: counts as checked today. */
-export async function keepStock(item: InventoryItem, now = new Date()): Promise<void> {
-  await saveRows('inventory_item', [{ ...item, last_used_at: now.toISOString() }])
-}
 
 /** Amount text of a stock item: «250 g», «3 pieces»; presence-only items «in stock». */
 export function stockAmount(qty: number | null, unit: InventoryItem['unit']): string {

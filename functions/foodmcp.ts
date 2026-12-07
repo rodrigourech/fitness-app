@@ -22,6 +22,7 @@
 //   Plan changes (Änderungsauftrag 27 November 2026, version 1.5.0): preview_template, confirm_template,
 //   preview_archive_template, confirm_archive_template, preview_exercise, confirm_exercise.
 
+import { tracksAmount } from '../src/lib/core/stock.ts'
 import { callPlanTool, PLAN_INSTRUCTIONS, PLAN_TOOL_NAMES, PLAN_TOOLS, type PlanToken } from './plan.ts'
 import { callTrainingTool, loadTraining, TRAINING_INSTRUCTIONS, TRAINING_TOOL_NAMES, TRAINING_TOOLS } from './training.ts'
 import { callInjuryTool, INJURY_INSTRUCTIONS, INJURY_TOOL_NAMES, INJURY_TOOLS, type InjuryToken } from './injury.ts'
@@ -55,7 +56,7 @@ Never invent values for staples, never store without a preview and a confirmatio
 Correcting a stored meal: preview_meal with replaces_entry_id (id from get_day); confirm_meal then replaces the old entry in one step. Never delete and add separately.
 Recipes (contents in German, the app UI stays English): list_recipes and get_recipe show the saved recipes. A new or changed recipe: preview_recipe (staples by id, other ingredients with kcal and protein for the whole amount and source estimate or label; steps reference ingredients as {i1}, {i2} in the given order), show the text unchanged, confirm_recipe after «ja». The server computes the values per portion. A recipe has an optional source (instagram, own, web, other) with source_ref for the account (@name) or link; set it when known, never write the source into the name. Every recipe sits in exactly one folder (folder): pick a fitting existing folder from list_recipes when saving; create a new folder only when the user asks.
 Eating a recipe: log_recipe with recipe_id, portions_eaten (default 1) and optionally scale (e.g. 1.2 for 20 % more of everything), category and eaten_at; show the preview unchanged, confirm_meal after «ja». Cooking several portions: log_recipe with portions_cooked and one schedule element per portion (day and meal, or «fridge» when not planned yet). Fridge portions count only when eaten: list_fridge, then eat_from_fridge (preview, confirm_meal). delete_recipe, delete_staple and discard_fridge_item only after the user confirmed in the chat.
-Stock (kitchen): for a purchase (receipt, product photo or text) map the products to staples (new products: add_staple first), ignore non-food, then preview_stock_add, show the preview and confirm_stock_add after «ja». Saving a meal takes the staples off the stock automatically (oldest first) and reports what is left; cooking a recipe takes them once for all portions. adjust_stock corrects an amount or marks an item used up or discarded (after confirmation).
+Stock (kitchen, simplified 7 December 2026): one list without places and without dates. Only meat keeps an amount; everything else is only present (no quantity needed). For a purchase (receipt, product photo or text) map the products to staples (new products: add_staple first), ignore non-food, then preview_stock_add, show the preview and confirm_stock_add after «ja». Saving a meal takes meat off the stock automatically (oldest first) and reports what is left; cooking a recipe takes it once for all portions. Rule: when the user says something is used up («aufgebraucht», «leer», «fertig»), remove it with adjust_stock used_up without asking again; discard only after confirmation. adjust_stock correction sets the amount of a meat item.
 ${TRAINING_INSTRUCTIONS}
 ${PLAN_INSTRUCTIONS}
 ${INJURY_INSTRUCTIONS}`
@@ -652,36 +653,27 @@ async function returnStock(sql: Sql, user: string, entryId: string, now: Date): 
   }
 }
 
-const SHELF: [RegExp, number][] = [
-  [/hack|mince|fisch|fish|lachs|salmon|thun/i, 2],
-  [/poulet|chicken|huhn|schwein|pork|geschnetzel|speck|bacon|rind|beef|steak/i, 4],
-  [/skyr|quark|joghurt|yogurt|milch|milk|rahm|cream|crème|käse|cheese/i, 3],
-  [/gemüse|broccoli|brokkoli|tomate|tomato|zwiebel|onion|paprika|salat|bohnen|beans|zucchini|karotte|spinat|kartoffel|potato|avocado/i, 5],
-]
 
 export interface StockPayload {
   createdAt: number
   kind: 'stock'
-  rows: { name: string; food_item_id: string | null; location: 'fridge' | 'freezer' | 'shelf'; unit: 'g' | 'ml' | 'piece' | null; qty: number | null; tracked: boolean; best_before: string | null }[]
+  rows: { name: string; food_item_id: string | null; unit: 'g' | 'ml' | 'piece' | null; qty: number | null; tracked: boolean }[]
 }
 
-const LOCATION_DE = { fridge: 'Kühlschrank', freezer: 'Tiefkühler', shelf: 'Vorrat' }
-
-export function stockPreview(args: { items?: { staple_id?: string; name?: string; quantity?: number; unit?: string; location?: string; best_before?: string; tracked?: boolean }[] }, list: Staple[], now: Date): StockPayload {
+/** Purchase preview (simplified 7 December 2026): amount only for meat, no place, no date. */
+export function stockPreview(args: { items?: { staple_id?: string; name?: string; quantity?: number; unit?: string }[] }, list: Staple[], now: Date): StockPayload {
   if (!Array.isArray(args.items) || args.items.length === 0) throw new Error('At least one product is required.')
-  const today = zurichDay(now)
   const rows = args.items.map((i) => {
     const s = i.staple_id ? list.find((x) => x.id === i.staple_id) : undefined
     if (i.staple_id && !s) throw new Error(`Unknown staple ${i.staple_id}; call list_staples.`)
     const name = (s?.name ?? i.name ?? '').trim()
     if (!name) throw new Error('A product needs staple_id or name.')
-    const location = (['fridge', 'freezer', 'shelf'].includes(String(i.location)) ? i.location : 'fridge') as StockPayload['rows'][number]['location']
-    const tracked = i.tracked !== false
+    const tracked = tracksAmount(name)
     let qty: number | null = null
     let unit: StockPayload['rows'][number]['unit'] = null
     if (tracked) {
       const q = Number(i.quantity)
-      if (!(q > 0)) throw new Error(`Quantity missing for ${name}; for oil, spices or sauces pass tracked false.`)
+      if (!(q > 0)) throw new Error(`Quantity missing for ${name}; meat keeps an amount (grams or packs).`)
       if (i.unit === 'pack') {
         if (!s?.package_g) throw new Error(`Pack size of «${name}» unknown; ask the user and call add_staple with package_g.`)
         qty = q * s.package_g
@@ -691,16 +683,14 @@ export function stockPreview(args: { items?: { staple_id?: string; name?: string
         qty = q
       }
     }
-    const shelf = SHELF.find(([re]) => re.test(name))?.[1]
-    const best = typeof i.best_before === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(i.best_before) ? i.best_before : shelf && location === 'fridge' ? dayPlus(today, shelf) : null
-    return { name, food_item_id: s?.id ?? null, location, unit, qty, tracked, best_before: best }
+    return { name, food_item_id: s?.id ?? null, unit, qty, tracked }
   })
   return { createdAt: now.getTime(), kind: 'stock', rows }
 }
 
 export function stockPreviewText(p: StockPayload): string {
-  const lines = [`${pad('Produkt', 30)}${pad('Menge', 12)}${pad('Ort', 13)}Haltbar bis`,
-    ...p.rows.map((r) => `${pad(r.name, 30)}${pad(r.tracked ? `${r.qty} ${r.unit === 'piece' ? 'Stück' : r.unit}` : 'vorhanden', 12)}${pad(LOCATION_DE[r.location], 13)}${r.best_before ?? '–'}`),
+  const lines = [`${pad('Produkt', 34)}Menge`,
+    ...p.rows.map((r) => `${pad(r.name, 34)}${r.tracked ? `${r.qty} ${r.unit === 'piece' ? 'Stück' : r.unit}` : 'vorhanden'}`),
     'Einbuchen? (ja / ändern)']
   return '```\n' + lines.join('\n') + '\n```'
 }
@@ -812,7 +802,7 @@ export const TOOLS = [
   { name: 'discard_fridge_item', description: 'Discards fridge portions without an entry (only after the user confirmed).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
     name: 'preview_stock_add',
-    description: 'Preview of bought products to book into the stock (receipt, photo or text). Map products to staples by id where possible; oil, spices and sauces with tracked false (present only). Nothing is stored; confirm_stock_add after the user confirmed.',
+    description: 'Preview of bought products to book into the stock (receipt, photo or text). Map products to staples by id where possible. Only meat needs a quantity; everything else is booked as present. No place, no date. Nothing is stored; confirm_stock_add after the user confirmed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -821,8 +811,7 @@ export const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              staple_id: { type: 'string' }, name: { type: 'string' }, quantity: { type: 'number' }, unit: { type: 'string', enum: ['g', 'ml', 'piece', 'pack'] },
-              location: { type: 'string', enum: ['fridge', 'freezer', 'shelf'] }, best_before: { type: 'string', description: 'YYYY-MM-DD if printed' }, tracked: { type: 'boolean' },
+              staple_id: { type: 'string' }, name: { type: 'string' }, quantity: { type: 'number', description: 'Meat only' }, unit: { type: 'string', enum: ['g', 'ml', 'piece', 'pack'] },
             },
           },
         },
@@ -832,12 +821,12 @@ export const TOOLS = [
   },
   { name: 'confirm_stock_add', description: 'Books a previewed purchase into the stock after the user confirmed.', inputSchema: { type: 'object', properties: { preview_token: { type: 'string' } }, required: ['preview_token'] } },
   {
-    name: 'list_stock', description: 'Stock with amount left, place and best-before date.',
-    inputSchema: { type: 'object', properties: { location: { type: 'string', enum: ['fridge', 'freezer', 'shelf'] }, expiring: { type: 'boolean', description: 'Only items due within 2 days or expired' } } },
+    name: 'list_stock', description: 'Stock as one list: meat with the amount left, everything else present.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'adjust_stock', description: 'Corrects the amount left (correction), moves an item (move with location) or removes it (used_up, discard; only after the user confirmed).',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string', enum: ['correction', 'move', 'used_up', 'discard'] }, qty_left: { type: 'number' }, location: { type: 'string', enum: ['fridge', 'freezer', 'shelf'] } }, required: ['id', 'action'] },
+    name: 'adjust_stock', description: 'Removes an item as used up (used_up: right away when the user says it is used up) or discarded (discard: only after the user confirmed), or corrects the amount of a meat item (correction).',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string', enum: ['used_up', 'discard', 'correction'] }, qty_left: { type: 'number' } }, required: ['id', 'action'] },
   },
 ]
 
@@ -1063,19 +1052,16 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
       for (const r of p.rows) {
         const id = crypto.randomUUID()
         await sql('insert into public.inventory_item (id, user_id, food_item_id, name, location, unit, qty_initial, qty_left, tracked, best_before, last_used_at, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$10,$11)',
-          [id, user, r.food_item_id, r.name, r.location, r.unit, r.qty, r.tracked, r.best_before, ts, now.toISOString()])
+          [id, user, r.food_item_id, r.name, 'shelf', r.unit, r.qty, r.tracked, null, ts, now.toISOString()])
         if (r.tracked && r.qty) await sql('insert into public.inventory_move (id, user_id, item_id, delta, reason, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)', [crypto.randomUUID(), user, id, r.qty, 'purchase', now.toISOString()])
       }
       return { text: `Eingebucht: ${p.rows.map((r) => r.name).join(', ')}.` }
     }
     case 'list_stock': {
       const today = zurichDay(now)
-      const soon = dayPlus(today, 2)
-      const rows = (await sql('select id, name, location, unit, qty_initial, qty_left, tracked, best_before, last_used_at from public.inventory_item where user_id = $1 and deleted_at is null order by location, name', [user]))
+      const rows = (await sql('select id, name, unit, qty_initial, qty_left, tracked, last_used_at from public.inventory_item where user_id = $1 and deleted_at is null order by tracked desc, name', [user]))
         .filter((r) => !(r.tracked && Number(r.qty_left ?? 0) <= 0 && zurichDay(new Date(String(r.last_used_at))) < today))
-        .filter((r) => !args.location || r.location === args.location)
-        .filter((r) => !args.expiring || (r.best_before && String(r.best_before).slice(0, 10) <= soon))
-      return { text: rows.map((r) => { const by = r.best_before ? String(r.best_before).slice(0, 10) : null; const u = r.unit === 'piece' ? 'Stück' : String(r.unit ?? ''); return `${r.id} · ${r.name} · ${LOCATION_DE[r.location as 'fridge']} · ${r.tracked ? `${round1(Number(r.qty_left))} von ${round1(Number(r.qty_initial))} ${u}` : 'vorhanden'}${by ? ` · bis ${by}${by < today ? ' (abgelaufen)' : by === today ? ' (heute)' : ''}` : ''}` }).join('\n') || 'Kein Vorrat erfasst.' }
+      return { text: rows.map((r) => { const u = r.unit === 'piece' ? 'Stück' : String(r.unit ?? ''); return `${r.id} · ${r.name} · ${r.tracked ? `${round1(Number(r.qty_left))} von ${round1(Number(r.qty_initial))} ${u}` : 'vorhanden'}` }).join('\n') || 'Kein Vorrat erfasst.' }
     }
     case 'adjust_stock': {
       const id = String(args.id ?? '')
@@ -1086,18 +1072,14 @@ export async function callTool(name: string, args: Args, ctx: { sql: Sql; user: 
       const ts = now.toISOString()
       const have = Number(r.qty_left ?? 0)
       if (args.action === 'correction') {
+        if (!r.tracked) throw new Error(`${r.name} has no amount (only meat does); use used_up when it is gone.`)
         const left = Math.max(0, Number(args.qty_left))
         if (!Number.isFinite(left)) throw new Error('qty_left is required for a correction.')
         await sql('update public.inventory_item set qty_left = $2, last_used_at = $3, updated_at = $3 where id = $1', [id, round1(left), ts])
         if (left !== have) await sql('insert into public.inventory_move (id, user_id, item_id, delta, reason, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)', [crypto.randomUUID(), user, id, round1(left - have), 'correction', ts])
         return { text: `${r.name}: ${round1(left)} übrig.` }
       }
-      if (args.action === 'move') {
-        if (!['fridge', 'freezer', 'shelf'].includes(String(args.location))) throw new Error('location must be fridge, freezer or shelf.')
-        await sql('update public.inventory_item set location = $2, updated_at = $3 where id = $1', [id, args.location, ts])
-        return { text: `${r.name}: jetzt ${({ fridge: 'im Kühlschrank', freezer: 'im Tiefkühler', shelf: 'im Regal' } as Record<string, string>)[String(args.location)]}.` }
-      }
-      if (args.action !== 'used_up' && args.action !== 'discard') throw new Error('action must be correction, move, used_up or discard.')
+      if (args.action !== 'used_up' && args.action !== 'discard') throw new Error('action must be used_up, discard or correction.')
       await sql('update public.inventory_item set qty_left = case when tracked then 0 else null end, deleted_at = $2, last_used_at = $2, updated_at = $2 where id = $1', [id, ts])
       if (r.tracked && have > 0) await sql('insert into public.inventory_move (id, user_id, item_id, delta, reason, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)', [crypto.randomUUID(), user, id, -have, args.action, ts])
       return { text: `${r.name}: ${args.action === 'used_up' ? 'aufgebraucht' : 'entsorgt'}.` }

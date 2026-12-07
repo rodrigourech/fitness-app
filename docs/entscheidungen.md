@@ -411,3 +411,11 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Reha-Progression: alle Arbeitssätze mit einem Gewicht, Start 60 % des letzten Top Sets vor Beginn (ohne Verlauf nach Gefühl, 15 leichte Wiederholungen); eine Stufe höher nur, wenn alle Schmerzwerte höchstens bei der Grenze lagen und der Tageswert danach nicht um 2 oder mehr stieg; sonst halten (auch solange der Tageswert danach fehlt) oder eine Stufe zurück. Damit steigt pro Training höchstens eine Stufe
 - Tageswert einmal pro Tag (Schmerz beim ersten Halten der Reha-Übung), auf Home oder über den Connector; ein Anstieg um 2 oder mehr gegenüber dem Vortag gilt als zu hohe Belastung am Vortag
 - Wiedereinstieg nach «Mark as resolved»: erstes normales Training 60 %, zweites 80 % des Gewichts vor der Verletzung, danach normale Progression
+
+## **7. Dezember 2026 (Vorrat vereinfacht)**
+
+- Vorrat als eine Liste «Stock» ohne Kühlschrank, Tiefkühler und Regal und ohne Ablaufdatum; Rodrigo prüft Daten selbst
+- Mengen nur für ausgewählte Kategorien, aktuell nur Fleisch (TRACKED_CATEGORIES in src/lib/core/stock.ts, Erkennung über den Namen); alles andere ist nur vorhanden und wird beim Essen nicht abgezogen
+- Regel: sagt Rodrigo, etwas sei aufgebraucht, verschwindet es aus der Liste; in der App per Wischen oder Löschen
+- Gekochte Meal-Prep-Portionen bleiben mit Ess-bis-Datum, als Abschnitt «Meal prep»
+- Spalten location und best_before bleiben in der Datenbank, werden aber nicht mehr gesetzt oder angezeigt

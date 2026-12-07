@@ -195,13 +195,15 @@ describe('food connector', () => {
     expect(() => buildRecipe({ name: 'W', category: 'meal', portions: 1, items: [{ staple_id: MINCE.id, quantity: 200, unit: 'g' }], source: 'tiktok' }, [MINCE])).toThrow(/source/)
   })
 
-  it('stock: units from amounts, purchase preview with pack size and usual shelf life', () => {
+  it('stock: units from amounts, purchase preview with pack size; amount only for meat, no place or date (7 December 2026)', () => {
     expect(stockNeed('250 g')).toEqual({ qty: 250, unit: 'g' })
     expect(stockNeed('2 Stück')).toEqual({ qty: 2, unit: 'piece' })
     expect(stockNeed('1 Portion')).toBeNull()
-    const p = stockPreview({ items: [{ staple_id: MINCE.id, quantity: 2, unit: 'pack' }, { name: 'Olivenöl', tracked: false, location: 'shelf' }] }, [MINCE], NOW)
-    expect(p.rows[0]).toMatchObject({ name: MINCE.name, qty: 500, unit: 'g', best_before: '2026-11-03' })
-    expect(p.rows[1]).toMatchObject({ tracked: false, qty: null, best_before: null })
+    const p = stockPreview({ items: [{ staple_id: MINCE.id, quantity: 2, unit: 'pack' }, { name: 'Olivenöl' }, { name: 'Skyr Natur', quantity: 400, unit: 'g' }] }, [MINCE], NOW)
+    expect(p.rows[0]).toMatchObject({ name: MINCE.name, qty: 500, unit: 'g', tracked: true })
+    expect(p.rows[1]).toMatchObject({ tracked: false, qty: null })
+    expect(p.rows[2]).toMatchObject({ tracked: false, qty: null })
+    expect(p.rows[0]).not.toHaveProperty('best_before')
   })
 
   it('MCP: cooking takes stock once, the fridge portion is eaten later without taking stock', async () => {

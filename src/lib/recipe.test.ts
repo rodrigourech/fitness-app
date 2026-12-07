@@ -78,7 +78,7 @@ describe('recipes (decision 19 November 2026)', () => {
 
   it('cooking takes stock once; eating from the fridge logs an entry and takes nothing', async () => {
     const now = new Date('2026-11-20T12:00:00')
-    await addStock('u', { name: 'Rindshack (Denner)', food_item_id: '6dd50bc6-0741-43f3-8a4e-85518128a28c', location: 'fridge', unit: 'g', qty: 500, tracked: true, best_before: '2026-11-22' }, now)
+    await addStock('u', { name: 'Rindshack (Denner)', food_item_id: '6dd50bc6-0741-43f3-8a4e-85518128a28c', unit: 'g', qty: 500 }, now)
     await logRecipe('u', pasta, [{ day: '2026-11-20', category: 'lunch' }, { day: '2026-11-20', category: 'fridge' }], now)
     const stock = (await db.inventory_item.toArray()) as InventoryItem[]
     expect(stock[0]!.qty_left).toBe(0)

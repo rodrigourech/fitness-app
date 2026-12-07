@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InventoryItem } from './db'
-import { deduct, defaultShelfDays, inStockUnit, needOf, needsReview, stockAmount, visibleStock } from './kitchen'
+import { deduct, inStockUnit, needOf, stockAmount, stockCategory, tracksAmount, visibleStock } from './kitchen'
 
 const now = new Date('2026-11-20T12:00:00')
 function item(id: string, qty: number | null, best: string | null, extra: Partial<InventoryItem> = {}): InventoryItem {
@@ -45,20 +45,19 @@ describe('kitchen stock (decision 19 November 2026)', () => {
     expect(d.items[0]!.last_used_at).toBe(now.toISOString())
   })
 
-  it('review: expired or seven days without movement; empty items vanish after the day', () => {
-    expect(needsReview(item('a', 100, '2026-11-19'), now)).toBe(true)
-    expect(needsReview(item('a', 100, null, { last_used_at: '2026-11-12T10:00:00Z' }), now)).toBe(true)
-    expect(needsReview(item('a', 100, null), now)).toBe(false)
+  it('empty items vanish after the day', () => {
     const empty = item('e', 0, null, { last_used_at: '2026-11-19T10:00:00Z' })
     const emptyToday = item('t', 0, null, { last_used_at: '2026-11-20T09:00:00' })
     expect(visibleStock([empty, emptyToday], '2026-11-20').map((i) => i.id)).toEqual(['t'])
   })
 
-  it('usual shelf life and amount text', () => {
-    expect(defaultShelfDays('Rindshackfleisch')).toBe(2)
-    expect(defaultShelfDays('Pouletoberschenkel')).toBe(4)
-    expect(defaultShelfDays('Skyr Nature')).toBe(3)
-    expect(defaultShelfDays('Reis')).toBeNull()
+  it('amounts only for meat (decision 7 December 2026) and amount text', () => {
+    expect(tracksAmount('Rindshackfleisch (unter 15 % Fett)')).toBe(true)
+    expect(tracksAmount('Pouletbrust-Geschnetzeltes')).toBe(true)
+    expect(stockCategory('Sucuk')).toBe('meat')
+    expect(tracksAmount('Milder Skyr Natur (Exquisa)')).toBe(false)
+    expect(tracksAmount('Freilandeier 53 g+')).toBe(false)
+    expect(tracksAmount('Halbfettkäse')).toBe(false)
     expect(stockAmount(250, 'g')).toBe('250 g')
     expect(stockAmount(null, null)).toBe('in stock')
   })
