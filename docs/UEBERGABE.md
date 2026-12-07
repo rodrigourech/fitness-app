@@ -1,6 +1,6 @@
 # **Übergabe für neue Chats und Agenten**
 
-Stand 1. November 2026. Diese Datei fasst alles zusammen, was ein neuer Chat oder Agent braucht, um am nächsten Release weiterzuarbeiten: Zusammenarbeit, Arbeitsablauf, aktuelle Trainingslogik, Geräte, IDs und offene Punkte. Reihenfolge beim Einstieg:
+Stand 7. Dezember 2026 (zuletzt nachgeführt). Diese Datei fasst alles zusammen, was ein neuer Chat oder Agent braucht, um am nächsten Release weiterzuarbeiten: Zusammenarbeit, Arbeitsablauf, aktuelle Trainingslogik, Geräte, IDs und offene Punkte. Reihenfolge beim Einstieg:
 
 1. CLAUDE.md (Regeln, Stack, Architektur, Konventionen)
 2. context/ (Rodrigo, Ziele, Training, Ernährung, Zusammenarbeit)
@@ -131,6 +131,14 @@ git push origin main
 Owner der Daten über `select user_id from private.app_owner`.
 
 ## **7. Offene Punkte für das nächste Release**
+
+Umgesetzt am 7. Dezember:
+- Verletzungen und Reha (Migration 0070 bis 0071, Connector 1.7.0, src/lib/core/injury.ts): Body › Injuries, Tageswert auf Home, betroffene Übungen starten übersprungen und laufen als Reha mit Schmerz pro Satz, Reha zählt für keine Progression und kein Volumen, Verletzungszeitraum schattiert
+- Vorrat vereinfacht (Migration 0072): eine Liste ohne Orte und Daten, Menge nur bei Fleisch (src/lib/core/stock.ts), «aufgebraucht» streicht den Artikel
+- Rezepte «Original | Adapted» (Migration 0073, src/lib/core/recipeScale.ts): zwei Verwendungen pro Art, Skalierung auf die Mitte des Zielbereichs ohne Obergrenze, Rundung, optionale Beilage, Zielbereiche unter Food › Targets; Kochmodus entfernt (Rezeptseite zeigt Zutaten mit allen Mengen, dann die Schritte als Text)
+- Offen: `neon deploy` für die Rezept-Werkzeuge im Connector (Rodrigo)
+
+Die Rezeptseite aus Release 2 (Fotoraster, nummerierte Schritte) ist seit 5. Dezember live; der dort genannte Kochmodus wurde am 7. Dezember wieder entfernt.
 
 Umgesetzt am 5. Dezember: Release 1 «Auftrag Rezeptseite» (Quelle statt Proteinfilter, Vorratsfehler) und Weekly Check-in (Tabelle body_measurement, Migration 0067). Offen als Release 2: Rezeptliste mit grossen Fotos im Raster, Detail mit nummerierten Schritten, klaren Mengen und Nährwerten pro Portion, Kochmodus mit einem Schritt pro Bildschirm und seinen Zutaten; zuerst Mockups, Bau erst nach Freigabe. Linie Taille zu Körpergrösse braucht die Körpergrösse (nicht gespeichert).
 
