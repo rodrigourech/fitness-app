@@ -23,14 +23,14 @@ import {
   proteinPer100,
   recipeFolders,
   saveRecipe,
-  stepItems,
   stepText,
   tableName,
   type PlanSlot,
   type RecipeSort,
 } from '../../lib/recipe'
 import { offerUndo } from '../../lib/undo'
-import CookMode from './CookMode'
+import { getNutrition } from '../../lib/settings'
+import { DEFAULT_USAGE_RANGES, USAGE_LABEL, adaptRecipe, adaptedRecipe, defaultUsage, factorText, sideOptions, targetOf, usageOptions, type RecipeUsage, type Side } from '../../lib/core/recipeScale'
 import StepText from './StepText'
 import { AddPhotoButton, FoodPhotoImg, RecipePhotos } from '../../components/FoodPhotos'
 import { recipeCovers } from '../../lib/foodPhotos'
@@ -40,7 +40,9 @@ import type { FoodPhoto } from '../../lib/db'
 // 3 to 6; release 2 of «Auftrag Rezeptseite», mockup rezepte_release2_mockup.png approved 5 December 2026): list as a
 // photo grid with kcal and protein per portion, source chips and sort; detail with three values per portion, the
 // ingredients as a table (amount left, name right, grouped by the parts of the recipe), numbered steps with their own
-// small table of amounts (no amounts inside the text), cooking mode, planning of the cooked portions with «Fridge».
+// small table of amounts (no amounts inside the text), planning of the cooked portions with «Fridge». 7 December 2026
+// (order «Original und angepasste Ansicht»): «Original | Adapted» with two uses per kind of recipe, portions and side; no cooking mode,
+// the steps follow the overview of all amounts as plain text.
 // Folders («Auftrag Rezeptordner», 6 December 2026): the page opens on the folders (one per recipe), «All recipes» is a
 // slim row above them, the search always covers every recipe. Recipe contents are German, the interface English.
 
@@ -292,14 +294,26 @@ export function AmountTable({ items, factor, grouped = false, small = false }: {
 }
 
 function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId: string; recipe: Recipe; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const [portions, setPortions] = useState(Math.max(1, Math.round(r.portions)))
-  const [cooking, setCooking] = useState(false)
+  const ranges = useLiveQuery(async () => (await getNutrition()).usageRanges, []) ?? DEFAULT_USAGE_RANGES
+  const staples = useLiveQuery(() => db.food_item.toArray(), []) ?? []
+  // Adapted view (order of 7 December 2026): opens adapted, use and portions from the recipe's stored preference
+  const [mode, setMode] = useState<'adapted' | 'original'>('adapted')
+  const [usage, setUsage] = useState<RecipeUsage>(() => defaultUsage(r))
+  const [portions, setPortions] = useState(Math.max(1, Math.round(r.usage_portions ?? r.portions)))
+  const [side, setSide] = useState<Side | null>(null)
   const [plan, setPlan] = useState(false)
   const [done, setDone] = useState<string | null>(null)
-  const factor = portions / (r.portions > 0 ? r.portions : 1)
-  const per = perPortion(r)
-  const groups = ingredientGroups(r)
+  const adapted = mode === 'adapted'
+  const target = targetOf(usage, ranges)
+  const options = usageOptions(r)
+  const a = adaptRecipe(r, { portions, target: adapted ? target : null, side: adapted ? side : null })
+  // Original: the saved amounts for the chosen portions; adapted: the rounded row incl. side
+  const shown: Recipe = adapted ? adaptedRecipe(r, a) : r
+  const factor = adapted ? 1 : portions / (r.portions > 0 ? r.portions : 1)
+  const per = adapted ? a.perPortion : perPortion(r)
+  const groups = ingredientGroups(shown)
   const grouped = groups.length > 1
+  const sides = sideOptions(staples.filter((x) => x.deleted_at === null))
   const link = r.source_ref && /^https?:\/\//i.test(r.source_ref) ? r.source_ref : null
   const facts = [
     RECIPE_CATEGORY_LABEL[r.category].replace(/s$/, ''),
@@ -308,16 +322,17 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
     r.source_ref && !link ? r.source_ref : null,
   ].filter(Boolean).join(' · ')
 
-  const photoButton = (
-    <AddPhotoButton userId={userId} target={{ recipeId: r.id }} kind="dish"
-      className="flex items-center justify-center rounded-xl border border-zinc-200 py-3 text-sm font-semibold dark:border-zinc-700">
-      Add a photo of the dish
-    </AddPhotoButton>
-  )
-  if (cooking) return <CookMode recipe={r} portions={portions} photo={photoButton} onClose={() => setCooking(false)} onDone={() => { setCooking(false); setPlan(true) }} />
-  if (plan) return <PlanSheet userId={userId} recipe={r} portions={portions} onClose={() => setPlan(false)} onSaved={(t) => { setPlan(false); setDone(t) }} />
+  // The chosen use and portions are remembered on the recipe (its content stays as saved)
+  const remember = (patch: Partial<Pick<Recipe, 'usage' | 'usage_kcal' | 'usage_portions'>>) => {
+    void db.recipe.get(r.id).then((cur) => cur && saveRecipe({ ...cur, ...patch }))
+  }
+  const pickUsage = (u: RecipeUsage) => { setUsage(u); remember({ usage: u }) }
+  const pickPortions = (n: number) => { setPortions(n); remember({ usage_portions: n }) }
+
+  if (plan) return <PlanSheet userId={userId} recipe={shown} portions={adapted ? a.portions : portions} onClose={() => setPlan(false)} onSaved={(t) => { setPlan(false); setDone(t) }} />
 
   const h3 = 'text-[15px] font-bold'
+  const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs ${on ? 'border-zinc-900 bg-zinc-900 font-semibold text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300'}`
   return (
     <Sheet title={r.name || 'Recipe'} onClose={onClose}>
       <RecipePhotos userId={userId} recipeId={r.id} name={r.name} />
@@ -327,20 +342,56 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
         {link && <> · <a href={link} target="_blank" rel="noreferrer" className="font-semibold text-accent-ink">Open source ›</a></>}
       </p>
 
-      {/* Three values per portion (release 2): kcal, protein, protein per 100 kcal */}
+      <div role="radiogroup" aria-label="View" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+        {(['original', 'adapted'] as const).map((m) => (
+          <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+            className={`rounded-lg py-1.5 text-sm ${mode === m ? 'bg-white font-semibold shadow-sm dark:bg-zinc-700' : 'text-zinc-500 dark:text-zinc-400'}`}>{m === 'original' ? 'Original' : 'Adapted'}</button>
+        ))}
+      </div>
+
+      {adapted && (
+        <div className="mt-3 flex flex-col gap-2.5">
+          <div role="radiogroup" aria-label="Use" className="grid grid-cols-2 gap-1.5">
+            {options.map((u) => (
+              <button key={u} role="radio" aria-checked={usage === u} onClick={() => pickUsage(u)} className={`${chip(usage === u)} py-1.5 text-sm`}>
+                {USAGE_LABEL[u]} <span className="font-normal opacity-70">{ranges[u][0]}–{ranges[u][1]}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Target {num(target)} kcal per portion · recipe {factorText(a.factor)}</p>
+          {(usage === 'main' || usage === 'light') && sides.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Side">
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Side</span>
+              {sides.map((o) => {
+                const on = side?.staple.id === o.staple.id
+                return <button key={o.staple.id} aria-pressed={on} onClick={() => setSide(on ? null : o)} className={chip(on)}>{o.staple.name.split(/[,(]/)[0]!.trim()}</button>
+              })}
+              {side && (
+                <span className="flex items-center gap-1 text-xs tabular-nums">
+                  <button aria-label="Less side" onClick={() => setSide({ ...side, amount: Math.max(side.staple.basis === '100g' ? 10 : 0.5, side.amount - (side.staple.basis === '100g' ? 10 : 0.5)) })} className="h-6 w-6 rounded-md bg-zinc-100 dark:bg-zinc-800">−</button>
+                  {side.amount} {side.staple.basis === '100g' ? 'g' : 'pc'}
+                  <button aria-label="More side" onClick={() => setSide({ ...side, amount: side.amount + (side.staple.basis === '100g' ? 10 : 0.5) })} className="h-6 w-6 rounded-md bg-zinc-100 dark:bg-zinc-800">+</button>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Three values per portion: kcal, protein, protein per 100 kcal */}
       <div className="mt-3 grid grid-cols-3 divide-x divide-zinc-100 rounded-2xl border border-zinc-200 text-center dark:divide-zinc-800 dark:border-zinc-800">
-        {[[num(per.kcal), 'kcal'], [`${Math.round(per.protein)} g`, 'protein'], [`${proteinPer100(r)} g`, 'per 100 kcal']].map(([v, l]) => (
+        {[[num(per.kcal), 'kcal'], [`${Math.round(per.protein)} g`, 'protein'], [`${per.kcal > 0 ? Math.round((per.protein / per.kcal) * 1000) / 10 : 0} g`, 'per 100 kcal']].map(([v, l]) => (
           <div key={l} className="px-2 py-2">
             <div className="text-xl font-bold tabular-nums">{v}</div>
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{l}</div>
           </div>
         ))}
       </div>
-      <p className="mt-1 text-center text-[11px] text-zinc-400">per portion</p>
+      <p className="mt-1 text-center text-[11px] text-zinc-400">per portion{adapted && side ? ' with side' : ''}{adapted ? '' : ' · as saved'}</p>
 
       <div className="mt-4 flex items-center justify-between">
         <h3 className={h3}>Ingredients</h3>
-        <Stepper value={portions} onChange={setPortions} label="Portions" unit={['portion', 'portions']} />
+        <Stepper value={portions} onChange={pickPortions} label="Portions" unit={['portion', 'portions']} />
       </div>
       <div className="mt-2 rounded-2xl border border-zinc-200 px-3 py-1 dark:border-zinc-800">
         {groups.map((g) => (
@@ -351,26 +402,20 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
         ))}
       </div>
 
+      {/* Steps as plain text after the overview of all amounts (Rodrigo 7 December 2026: no cooking mode) */}
       {r.steps.length > 0 && (
         <>
-          <div className="mt-5 flex items-baseline justify-between">
-            <h3 className={h3}>Steps</h3>
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.steps.length} {r.steps.length === 1 ? 'step' : 'steps'} · {portions} {portions === 1 ? 'portion' : 'portions'}</span>
-          </div>
+          <h3 className={`${h3} mt-5`}>Steps</h3>
           <ol className="mt-1">
-            {r.steps.map((s, n) => {
-              const used = stepItems(s, r.items)
-              return (
-                <li key={n} className="flex gap-3 border-t border-zinc-100 py-3 first:border-t-0 dark:border-zinc-800">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">{n + 1}</span>
-                  <div className="min-w-0 flex-1">
-                    <StepText text={stepText(s, r.items)} className="text-sm leading-snug" />
-                    {used.length > 0 && <div className="mt-2 rounded-xl bg-zinc-50 px-2.5 py-1 dark:bg-zinc-800/60"><AmountTable items={used} factor={factor} grouped small /></div>}
-                    {s.timer_s ? <span className="mt-2 inline-block rounded-full border border-blue-200 px-2 py-0.5 text-xs font-semibold text-accent-ink dark:border-blue-900">{Math.round(s.timer_s / 60)} min</span> : null}
-                  </div>
-                </li>
-              )
-            })}
+            {r.steps.map((st, n) => (
+              <li key={n} className="flex gap-3 border-t border-zinc-100 py-2.5 first:border-t-0 dark:border-zinc-800">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">{n + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <StepText text={stepText(st, r.items)} className="text-sm leading-snug" />
+                  {st.timer_s ? <span className="mt-1.5 inline-block rounded-full border border-blue-200 px-2 py-0.5 text-xs font-semibold text-accent-ink dark:border-blue-900">{Math.round(st.timer_s / 60)} min</span> : null}
+                </div>
+              </li>
+            ))}
           </ol>
         </>
       )}
@@ -382,14 +427,16 @@ function RecipeDetail({ userId, recipe: r, onClose, onEdit, onDelete }: { userId
       )}
 
       {done && <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">{done}</p>}
+      <AddPhotoButton userId={userId} target={{ recipeId: r.id }} kind="dish" className="mt-4 flex items-center justify-center rounded-xl border border-zinc-200 py-2.5 text-sm font-semibold dark:border-zinc-700">
+        Add a photo of the dish
+      </AddPhotoButton>
       <div className="mt-4 flex justify-between text-sm">
         <button onClick={onEdit} className="font-semibold text-accent">Edit</button>
         <button onClick={onDelete} className="font-semibold text-red-600 dark:text-red-400">Delete</button>
       </div>
-      {/* Actions stay at the thumb while scrolling; «Log» plans the chosen portions (now, a day or the fridge) */}
-      <div style={{ bottom: 'calc(-1 * max(env(safe-area-inset-bottom), 1.25rem))' }} className="sticky -mx-5 mt-3 -mb-[max(env(safe-area-inset-bottom),1.25rem)] flex gap-2 border-t border-zinc-100 bg-white/95 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
-        <button onClick={() => setPlan(true)} className={`${r.steps.length > 0 ? 'flex-[0.7]' : 'flex-1'} rounded-xl border border-zinc-200 py-3 text-sm font-semibold text-accent-ink dark:border-zinc-700`}>Log {portions}</button>
-        {r.steps.length > 0 && <button onClick={() => setCooking(true)} className="flex-1 rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Start cooking</button>}
+      {/* «Log» plans the chosen portions (now, a day or the fridge), adapted amounts and side included */}
+      <div style={{ bottom: 'calc(-1 * max(env(safe-area-inset-bottom), 1.25rem))' }} className="sticky -mx-5 mt-3 -mb-[max(env(safe-area-inset-bottom),1.25rem)] border-t border-zinc-100 bg-white/95 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+        <button onClick={() => setPlan(true)} className="w-full rounded-xl bg-accent py-3 text-sm font-semibold text-accent-fg">Log {portions} · {num(per.kcal)} kcal each</button>
       </div>
     </Sheet>
   )

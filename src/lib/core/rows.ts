@@ -285,6 +285,12 @@ export interface Recipe extends SyncColumns {
   source?: RecipeSource | null
   /** Account (e.g. @name) or link of the source */
   source_ref?: string | null
+  /** Preferred use of the adapted view (7 December 2026, migration 0073): breakfast, light, main, snack, dessert */
+  usage?: string | null
+  /** Own kcal target per portion instead of a use (adapted view) */
+  usage_kcal?: number | null
+  /** Preferred number of portions in the recipe view */
+  usage_portions?: number | null
   /** Folder of the recipe page (decision 6 December 2026: exactly one per recipe; null = only under «All recipes») */
   folder?: string | null
 }

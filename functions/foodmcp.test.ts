@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { buildPreview, buildRecipe, handle, recipePreviewText, itemValues, stockQty, previewEntries, previewText, recipePreview, scaledAmount, stepWithNames, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
+import { parseUsageRanges } from '../src/lib/core/recipeScale.ts'
+import { adaptTarget, adaptedText, sidesFrom, buildPreview, buildRecipe, handle, recipePreviewText, itemValues, stockQty, previewEntries, previewText, recipePreview, scaledAmount, stepWithNames, signPreview, stockNeed, stockPreview, verifyPreview, zurichDayRange, type FoodEnv, type Sql } from './foodmcp.ts'
 
 const KEY = 'k'.repeat(40)
 const env: FoodEnv = { FOOD_MCP_KEY: KEY, FOOD_DATABASE_URL: 'postgresql://food:pw@ep-x.eu-central-1.aws.neon.tech/neondb', FOOD_USER_ID: 'u1' }
@@ -322,5 +323,30 @@ describe('food connector', () => {
     const ok = await call({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'delete_staple', arguments: { id: OIL.id } } }, sql)
     expect(ok.json.result.content[0].text).toBe('Entfernt: Sunflower oil, 1 tsp')
     expect(items.find((i) => i.id === OIL.id)!.deleted_at).not.toBeNull()
+  })
+})
+
+describe('adapted recipe in the connector (7 December 2026)', () => {
+  const ranges = parseUsageRanges(null)
+  const row = { id: 'r', name: 'Hot Pockets', category: 'meal' as const, protein_type: 'chicken', portions: 4, prep_min: null, meal_prep: true, keeps_days: 3, notes: null, steps: [],
+    source: null, source_ref: null, folder: null, usage: null, usage_kcal: null, usage_portions: null,
+    items: [
+      { id: 'i1', name: 'Pouletbrust', food_item_id: null, qty: 400, unit: 'g' as const, hint: null, to_taste: false, kcal: 440, protein_g: 92, source: 'estimate' as const },
+      { id: 'i2', name: 'Wraps', food_item_id: null, qty: 4, unit: 'piece' as const, hint: null, to_taste: false, kcal: 1148, protein_g: 36, source: 'estimate' as const },
+    ] }
+  it('takes the target from the use, an own kcal value or the category', () => {
+    expect(adaptTarget(row, {}, ranges)).toEqual({ usage: 'main', target: 675 })
+    expect(adaptTarget(row, { usage: 'snack' }, ranges)).toEqual({ usage: 'snack', target: 225 })
+    expect(adaptTarget(row, { kcal: 500 }, ranges)).toEqual({ usage: null, target: 500 })
+    expect(() => adaptTarget(row, { usage: 'lunch' }, ranges)).toThrow('usage')
+  })
+  it('shows the adapted version with factor and values per portion, with a side', () => {
+    const text = adaptedText(row, 'main', 675, ranges, 1)
+    expect(text).toContain('Angepasst · Hauptgang 675 kcal (550–800) · Rezept × 1.7 · 1 Portion')
+    expect(text).toContain('- Wraps: 1.5 Stück')
+    const rice = { id: 'rice', name: 'Reis, roh', store: null, basis: '100g' as const, kcal: 350, protein_g: 7, piece_g: null, package_g: null }
+    const sides = sidesFrom([{ staple_id: 'rice', amount: 70 }], [rice])
+    expect(adaptedText(row, 'main', 675, ranges, 1, sides)).toContain('- Reis, roh (Beilage): 70 g')
+    expect(() => sidesFrom([{ staple_id: 'x', amount: 70 }], [rice])).toThrow('unknown staple_id')
   })
 })

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { RECIPE_USAGES, USAGE_LABEL } from '../lib/core/recipeScale'
 import { useWide } from '../lib/useWide'
 import { useState, type ReactNode } from 'react'
 import Sheet from '../components/Sheet'
@@ -452,6 +453,21 @@ function TargetsSheet({ userId, targets, today, onClose }: { userId: string; tar
             {toggle(draft.espresso, (v) => save({ ...draft, espresso: v }), 'Espressos Monday to Friday')}
           </div>
           <p className="pb-2.5 text-xs text-zinc-500 dark:text-zinc-400">Change or delete them on a day that differs. A day with only these entries counts as not filled in.</p>
+        </section>
+        <section className="rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
+          <div className="pt-2.5 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">Recipe portions (adapted view)</div>
+          {RECIPE_USAGES.map((u) => (
+            <div key={u} className={row}>
+              <span className="text-sm font-semibold">{USAGE_LABEL[u]}</span>
+              <span className="flex items-center gap-1 text-sm tabular-nums">
+                <RangeInput value={draft.usageRanges[u][0]} label={`${USAGE_LABEL[u]} from`} onSave={(n) => n < draft.usageRanges[u][1] && save({ ...draft, usageRanges: { ...draft.usageRanges, [u]: [n, draft.usageRanges[u][1]] } })} />
+                –
+                <RangeInput value={draft.usageRanges[u][1]} label={`${USAGE_LABEL[u]} to`} onSave={(n) => n > draft.usageRanges[u][0] && save({ ...draft, usageRanges: { ...draft.usageRanges, [u]: [draft.usageRanges[u][0], n] } })} />
+                <span className="text-zinc-500">kcal</span>
+              </span>
+            </div>
+          ))}
+          <p className="pb-2.5 text-xs text-zinc-500 dark:text-zinc-400">«Adapted» scales one portion to the middle of the range.</p>
         </section>
         <section className="rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
           <div className="pt-2.5 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">Supplements</div>
@@ -964,5 +980,14 @@ function QuickAdd({ userId, day, today, items, entries, onOpenItem, onNewProduct
         </>
       )}
     </section>
+  )
+}
+
+function RangeInput({ value, label, onSave }: { value: number; label: string; onSave: (n: number) => void }) {
+  const [text, setText] = useState(String(value))
+  return (
+    <input inputMode="numeric" aria-label={label} value={text} onChange={(e) => setText(e.target.value)}
+      onBlur={() => { const n = Math.round(Number(text)); if (Number.isFinite(n) && n >= 50 && n <= 2500) onSave(n); else setText(String(value)) }}
+      className="h-8 w-14 rounded-md border border-zinc-200 bg-white text-center dark:border-zinc-700 dark:bg-zinc-900" />
   )
 }

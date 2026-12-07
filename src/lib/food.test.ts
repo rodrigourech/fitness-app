@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { DEFAULT_USAGE_RANGES } from './core/recipeScale'
 import { describe, expect, it } from 'vitest'
 import { db, type FoodEntry } from './db'
 import { amountText, categoryAt, dailyDrafts, defaultPlan, ensureDailyEntries, isFilled, localDay, mealPrepDrafts, mondayOf, portionOf, saveFoodEntries, saveFoodEntry, slotTime, stableUuid, stapleValues, totalsOf, weekRows } from './food'
@@ -46,7 +47,7 @@ describe('food', () => {
   })
 
   it('nutrition targets are set by hand, invalid values fall back', async () => {
-    expect(parseNutrition({ needKcal: 2500.4, deficitKcal: 400, proteinG: 150, shake: false })).toEqual({ needKcal: 2500, deficitKcal: 400, proteinG: 150, shake: false, espresso: true, creatine: { doseG: 5, since: '2026-11-23' } })
+    expect(parseNutrition({ needKcal: 2500.4, deficitKcal: 400, proteinG: 150, shake: false })).toEqual({ needKcal: 2500, deficitKcal: 400, proteinG: 150, shake: false, espresso: true, creatine: { doseG: 5, since: '2026-11-23' }, usageRanges: DEFAULT_USAGE_RANGES })
     expect(parseNutrition({ creatine: null }).creatine).toBeNull()
     expect(parseNutrition({ creatine: { doseG: 3, since: '2026-12-01' } }).creatine).toEqual({ doseG: 3, since: '2026-12-01' })
     expect(parseNutrition({ creatine: { doseG: -1, since: 'x' } }).creatine).toEqual({ doseG: 5, since: '2026-11-23' })

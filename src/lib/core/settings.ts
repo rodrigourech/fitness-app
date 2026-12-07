@@ -1,3 +1,4 @@
+import { DEFAULT_USAGE_RANGES, parseUsageRanges, type UsageRanges } from './recipeScale.ts'
 // Parsing of stored settings without database access (shared by the app and the Food connector, decision 23 November 2026).
 
 export interface WeeklyGoal {
@@ -75,6 +76,8 @@ export interface NutritionTargets {
   espresso: boolean
   /** Creatine taken daily from a start day on (marker under Protein, no kcal); null = not taken */
   creatine: Creatine | null
+  /** kcal range per portion for each use of a recipe (adapted recipe view, 7 December 2026) */
+  usageRanges: UsageRanges
 }
 
 export interface Creatine {
@@ -88,7 +91,7 @@ export interface Creatine {
  * Protein minimum 140 g (about 1.6 g/kg, decision 23 November 2026). Creatine 5 g a day from 23 November 2026 (Rodrigo, 23 November 2026); a stored row without the key gets this default.
  */
 export const DEFAULT_CREATINE: Creatine = { doseG: 5, since: '2026-11-23' }
-export const DEFAULT_NUTRITION: NutritionTargets = { needKcal: 2400, deficitKcal: 400, proteinG: 140, shake: true, espresso: true, creatine: DEFAULT_CREATINE }
+export const DEFAULT_NUTRITION: NutritionTargets = { needKcal: 2400, deficitKcal: 400, proteinG: 140, shake: true, espresso: true, creatine: DEFAULT_CREATINE, usageRanges: DEFAULT_USAGE_RANGES }
 
 function parseCreatine(x: unknown): Creatine | null {
   if (x === null) return null
@@ -110,5 +113,6 @@ export function parseNutrition(value: unknown): NutritionTargets {
     shake: b(v.shake, DEFAULT_NUTRITION.shake),
     espresso: b(v.espresso, DEFAULT_NUTRITION.espresso),
     creatine: parseCreatine(v.creatine),
+    usageRanges: parseUsageRanges(v.usageRanges),
   }
 }

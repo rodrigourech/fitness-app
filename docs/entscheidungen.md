@@ -419,3 +419,13 @@ Food-Tab, Entwürfe K bis M mit Rodrigo abgestimmt.
 - Regel: sagt Rodrigo, etwas sei aufgebraucht, verschwindet es aus der Liste; in der App per Wischen oder Löschen
 - Gekochte Meal-Prep-Portionen bleiben mit Ess-bis-Datum, als Abschnitt «Meal prep»
 - Spalten location und best_before bleiben in der Datenbank, werden aber nicht mehr gesetzt oder angezeigt
+
+## **7. Dezember 2026 (Rezepte Original und Adapted, kein Kochmodus)**
+
+- Rezepte bleiben im Original; «Adapted» berechnet aus dem Original eine Portion auf die Mitte des Zielbereichs der Verwendung, ohne Obergrenze für den Faktor (Rodrigo)
+- Pro Art nur zwei Verwendungen (Rodrigo: weniger Optionen): Frühstück-Ordner Breakfast oder Snack, Meal Main oder Light main, Snack Snack oder Main, Dessert Dessert oder Snack; die erste ist Standard, eine gewählte wird pro Rezept gemerkt
+- Light main ergänzt (400 bis 550 kcal) auf Rodrigos Wunsch nach einem leichten Hauptgang; Bereiche unter Food › Targets änderbar
+- Eigene kcal-Zahl nur noch im Connector (kcal), nicht in der App
+- Runden: Stück und Packungen auf halbe, Gramm und ml auf 5, ab 100 auf 10; kcal und Protein danach neu
+- Beilage optional; mit Beilage wird das Rezept so skaliert, dass Rezept und Beilage zusammen das Ziel treffen; sie wird beim Eintragen mitgeloggt
+- Kochmodus entfällt; die Rezeptseite zeigt die Zutaten mit allen Mengen und danach die Schritte als Text

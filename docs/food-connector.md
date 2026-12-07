@@ -174,3 +174,9 @@ Ablauf beim Ausrollen: Migration 0067 auf production (5. Dezember 2026 durch Cla
 - list_stock als eine Liste, Fleisch zuerst mit Restmenge
 - adjust_stock: used_up (sofort, wenn Rodrigo sagt, es sei aufgebraucht), discard (nach Bestätigung), correction (nur Fleisch); move entfällt
 - Essen und Kochen ziehen nur noch Fleisch ab
+
+## **Rezepte angepasst (7. Dezember 2026)**
+
+- get_recipe zeigt nach dem Original die angepasste Version: Verwendung (Argument usage, sonst gespeicherte Vorliebe, sonst aus der Art), Ziel in kcal, Faktor, gerundete Mengen, kcal und Protein pro Portion; optional kcal, portions und sides
+- log_recipe mit usage oder kcal (nicht zusammen mit scale) und sides [{staple_id, amount}]; das Rezept wird so skaliert, dass Rezept und Beilagen das Ziel treffen, die Beilagen erscheinen als Zutaten «(Beilage)»
+- preview_recipe speichert optional usage, usage_kcal und usage_portions (weggelassen bei Änderung = unverändert)
