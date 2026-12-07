@@ -11,6 +11,12 @@ begin;
 create temporary table meat_re on commit drop as
 select 'hack|poulet|huhn|hähnchen|hühnchen|chicken|rind|beef|schwein|pork|geschnetzel|steak|speck|bacon|lamm|kalb|truthahn|trute|turkey|wurst|sucuk|salami|schinken|fleisch|meat|chorizo|cervelat|entrecôte|filet mignon'::text as re;
 
+-- 0. Tracked items already at zero leave the list first (the app hid them until its clean-up; without an amount they
+--    would show up again as present). Added after the first run on production, which made two such items visible.
+update public.inventory_item i
+   set deleted_at = now(), updated_at = greatest(now(), i.updated_at + interval '1 ms')
+ where i.deleted_at is null and i.tracked and coalesce(i.qty_left, 0) <= 0;
+
 -- 1. Amount only for meat
 update public.inventory_item i
    set tracked = false, unit = null, qty_initial = null, qty_left = null,
