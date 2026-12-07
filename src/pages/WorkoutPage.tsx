@@ -1105,10 +1105,11 @@ function InjuryBanner() {
   const injuries = useLiveQuery(activeInjuries, [])
   if (!injuries?.length) return null
   return (
-    <div className="mb-4 flex flex-col gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+    <div className="-mt-2 mb-3 flex flex-col gap-0.5">
       {injuries.map((i) => (
-        <p key={i.id}>
-          <span className="font-semibold">Injury {injuryTitle(i).toLowerCase()}</span> · affected exercises start skipped, a tap does them as rehab · pain limit {i.pain_limit}/10
+        <p key={i.id} className="flex items-center gap-1.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+          Injury {injuryTitle(i).toLowerCase()} · limit {i.pain_limit}/10
         </p>
       ))}
     </div>
